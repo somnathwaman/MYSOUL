@@ -1,4 +1,4 @@
-# MYSOUL MCP Tool Reference (78 Tools)
+# MYSOUL MCP Tool Reference (97 Tools)
 
 All tools are exposed over both:
 * **MCP Streamable HTTP:** `POST /mcp`
@@ -84,3 +84,22 @@ All tools are exposed over both:
 | comms | `notification_post` | | Post a custom notification/alert on phone |
 | productivity | `share_content` | | Open Android share sheet for text/file (via `FileProvider`) |
 | system | `url_open` | | Open any URL or deep-link in default handler |
+| gmail | `gmail_accounts` | | List all connected Gmail accounts + OAuth setup status |
+| gmail | `gmail_profile` | | Gmail profile (email, total messages, threads, historyId) |
+| gmail | `gmail_search` | | Full Gmail query search (`q`, `labelIds`, `pageToken`, `includeSpamTrash`) |
+| gmail | `gmail_read` | | Full decoded message body, headers, labels, attachment list |
+| gmail | `gmail_attachment_download` | | Download Gmail attachment as base64 |
+| gmail | `gmail_thread_get` | | Read full conversation thread chronologically |
+| gmail | `gmail_send` | ✓ | Send email (plain or HTML, CC/BCC/replyTo/threadId) |
+| gmail | `gmail_reply` | ✓ | Reply directly inside an existing thread (`replyAll` optional) |
+| gmail | `gmail_drafts_list` | | List drafts |
+| gmail | `gmail_draft_create` | | Create a draft |
+| gmail | `gmail_draft_send` | ✓ | Send an existing draft by `draftId` |
+| gmail | `gmail_modify` | | Bulk add/remove labels (mark read/unread, star, archive, move) |
+| gmail | `gmail_trash` | ✓ | Trash or permanently delete messages (`dryRun: true` default) |
+| gmail | `gmail_labels_list` | | List system and custom labels |
+| gmail | `gmail_label_create` | | Create a custom label |
+| gmail | `gmail_label_delete` | ✓ | Delete a custom label |
+| gmail | `gmail_filters_list` | | List auto-routing Gmail filters |
+| gmail | `gmail_filter_create` | | Create Gmail filter rule (auto-label, archive, mark read, star, forward) |
+| gmail | `gmail_vacation_set` | | Get or update Out-of-Office vacation auto-responder |

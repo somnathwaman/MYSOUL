@@ -239,7 +239,7 @@ export class PhoneBridge {
     }
   }
 
-  private pushAudit(entry: AuditEntry): void {
+  pushAudit(entry: AuditEntry): void {
     this.audit.unshift(entry);
     if (this.audit.length > MAX_AUDIT) {
       this.audit.length = MAX_AUDIT;

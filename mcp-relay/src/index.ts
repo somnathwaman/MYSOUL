@@ -1,13 +1,14 @@
 import http from "node:http";
-import { timingSafeEqual } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import express, { type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
 import { WebSocketServer } from "ws";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { PhoneBridge } from "./bridge.js";
+import { PhoneBridge, type ToolResultPayload } from "./bridge.js";
 import { renderDashboardHtml } from "./dashboard.js";
+import { GmailManager } from "./gmail.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const API_KEY = (process.env.API_KEY ?? "").trim();
@@ -17,6 +18,7 @@ if (!API_KEY) {
 }
 
 const bridge = new PhoneBridge();
+const gmail = new GmailManager({ apiKey: API_KEY });
 const app = express();
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: "15mb" }));
@@ -74,9 +76,33 @@ function requireAuth(req: Request, res: Response, next: NextFunction): void {
   next();
 }
 
+async function dispatchTool(
+  name: string,
+  args: Record<string, unknown>,
+  source: "mcp" | "rest" | "dashboard",
+): Promise<ToolResultPayload> {
+  if (gmail.isGmailTool(name)) {
+    const result = await gmail.callTool(name, args);
+    const firstText = result.content?.find((c) => c.type === "text")?.text;
+    bridge.pushAudit({
+      id: randomUUID(),
+      ts: Date.now(),
+      source,
+      tool: name,
+      args,
+      ok: result.ok,
+      durationMs: result.durationMs,
+      error: result.error,
+      summary: result.ok ? (firstText ?? "ok").slice(0, 180) : result.error,
+    });
+    return result;
+  }
+  return bridge.callTool(name, args, source, 60_000);
+}
+
 function createMcpServer(): Server {
   const server = new Server(
-    { name: "mysoul-android-companion", version: "1.0.0" },
+    { name: "mysoul-android-companion", version: "1.4.0" },
     { capabilities: { tools: {} } },
   );
 
@@ -92,7 +118,7 @@ function createMcpServer(): Server {
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const name = request.params.name;
     const args = (request.params.arguments ?? {}) as Record<string, unknown>;
-    const result = await bridge.callTool(name, args, "mcp", 60_000);
+    const result = await dispatchTool(name, args, "mcp");
 
     if (!result.ok) {
       return {
@@ -127,7 +153,9 @@ function createMcpServer(): Server {
 app.get("/health", (_req, res) => {
   res.json({
     ok: true,
+    version: "1.4.0",
     phoneConnected: bridge.isConnected(),
+    gmailAccounts: gmail.listAccountsPublic().length,
     uptimeSec: Math.round(process.uptime()),
   });
 });
@@ -158,9 +186,65 @@ app.post("/api/dashboard/logout", (_req, res) => {
   res.json({ ok: true });
 });
 
+// ---- Multi-Account Gmail OAuth & Management ----
+app.get("/api/gmail/accounts", requireAuth, (_req, res) => {
+  res.json({
+    ...gmail.getConfigSummary(),
+    accounts: gmail.listAccountsPublic(),
+  });
+});
+
+app.get("/api/gmail/auth-url", requireAuth, (req, res) => {
+  try {
+    const alias = typeof req.query.alias === "string" ? req.query.alias : "";
+    const url = gmail.createAuthUrl(alias);
+    res.json({ ok: true, url });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get("/oauth/gmail/callback", async (req, res) => {
+  const code = typeof req.query.code === "string" ? req.query.code : "";
+  const state = typeof req.query.state === "string" ? req.query.state : "";
+  const oauthErr = typeof req.query.error === "string" ? req.query.error : "";
+  if (oauthErr) {
+    res.redirect(`/dashboard?gmail_error=${encodeURIComponent(oauthErr)}`);
+    return;
+  }
+  if (!code || !state) {
+    res.redirect("/dashboard?gmail_error=missing_code_or_state");
+    return;
+  }
+  try {
+    const acc = await gmail.handleOAuthCallback(code, state);
+    res.redirect(`/dashboard?gmail_connected=${encodeURIComponent(acc.email)}`);
+  } catch (err) {
+    res.redirect(`/dashboard?gmail_error=${encodeURIComponent(err instanceof Error ? err.message : String(err))}`);
+  }
+});
+
+app.delete("/api/gmail/accounts/:email", requireAuth, (req, res) => {
+  const target = Array.isArray(req.params.email) ? req.params.email[0] : req.params.email;
+  const ok = gmail.removeAccount(decodeURIComponent(target));
+  res.status(ok ? 200 : 404).json({ ok });
+});
+
+app.post("/api/gmail/accounts/:email/default", requireAuth, (req, res) => {
+  const target = Array.isArray(req.params.email) ? req.params.email[0] : req.params.email;
+  const ok = gmail.setDefault(decodeURIComponent(target));
+  res.status(ok ? 200 : 404).json({ ok });
+});
+
 // ---- REST API (for scripts, n8n, webhooks, non-MCP AI systems) ----
 app.get("/api/status", requireAuth, (_req, res) => {
-  res.json(bridge.getStatus());
+  res.json({
+    ...bridge.getStatus(),
+    gmail: {
+      ...gmail.getConfigSummary(),
+      accounts: gmail.listAccountsPublic(),
+    },
+  });
 });
 
 app.get("/api/audit", requireAuth, (req, res) => {
@@ -176,7 +260,7 @@ app.post("/api/tools/:name", requireAuth, async (req, res) => {
   const name = Array.isArray(req.params.name) ? req.params.name[0] : req.params.name;
   const args = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {};
   const isDash = Boolean(parseCookie(req.headers.cookie, "mysoul_token")) && !req.headers.authorization;
-  const result = await bridge.callTool(name, args, isDash ? "dashboard" : "rest", 60_000);
+  const result = await dispatchTool(name, args, isDash ? "dashboard" : "rest");
   res.status(result.ok ? 200 : 502).json(result);
 });
 
@@ -240,10 +324,10 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`[mysoul-relay] Listening on http://0.0.0.0:${PORT}`);
-  console.log(`  MCP endpoint : POST /mcp`);
+  console.log(`[mysoul-relay] v1.4.0 listening on http://0.0.0.0:${PORT}`);
+  console.log(`  MCP endpoint : POST /mcp (${bridge.getTools().length} tools)`);
   console.log(`  REST API     : GET /api/tools, POST /api/tools/:name`);
   console.log(`  Phone WS     : GET /ws/phone`);
+  console.log(`  Gmail OAuth  : ${gmail.isConfigured() ? "CONFIGURED" : "NOT CONFIGURED"} (${gmail.listAccountsPublic().length} accounts)`);
   console.log(`  Dashboard    : GET /dashboard`);
-  console.log(`  Auth enabled : ${Boolean(API_KEY)}`);
 });

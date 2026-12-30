@@ -75,8 +75,13 @@ async function run() {
   const headers = { Authorization: `Bearer ${API_KEY}`, "Content-Type": "application/json" };
   const status = await fetch(`${BASE}/api/status`, { headers }).then((r) => r.json());
   assert(status.connected === true, "phone should be connected");
-  assert(status.toolCount >= 78, `expected >= 78 tools, got ${status.toolCount}`);
+  assert(status.toolCount >= 97, `expected >= 97 tools, got ${status.toolCount}`);
   console.log(`[PASS] /api/status connected=true, tools=${status.toolCount}`);
+
+  // 4b. Verify server-side Gmail tool responds cleanly even without OAuth configured
+  const gm = await fetch(`${BASE}/api/tools/gmail_accounts`, { method: "POST", headers, body: "{}" }).then((r) => r.json());
+  assert(gm.ok === true && gm.content?.[0]?.text?.includes("redirectUri"), "gmail_accounts tool failed");
+  console.log("[PASS] server-side gmail_accounts tool");
 
   // 5. REST parallel tool calls (no lock!)
   const [r1, r2] = await Promise.all([

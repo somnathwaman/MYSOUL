@@ -3,7 +3,7 @@ export type JsonSchema = Record<string, unknown>;
 export interface ToolDefinition {
   name: string;
   description: string;
-  category: "system" | "ui" | "comms" | "productivity" | "files" | "media" | "shizuku";
+  category: "system" | "ui" | "comms" | "productivity" | "files" | "media" | "shizuku" | "gmail";
   risky: boolean;
   inputSchema: JsonSchema;
 }
@@ -1067,6 +1067,286 @@ export const DEFAULT_TOOLS: ToolDefinition[] = [
       type: "object",
       properties: { url: { type: "string" } },
       required: ["url"],
+    },
+  },
+
+  // ---- MULTI-ACCOUNT GOOGLE GMAIL API v1 (SERVER-SIDE, v1.4.0) ----
+  {
+    name: "gmail_accounts",
+    description: "List all connected Gmail accounts (email, alias, default flag) and OAuth setup status.",
+    category: "gmail",
+    risky: false,
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "gmail_profile",
+    description: "Get Gmail account profile (emailAddress, messagesTotal, threadsTotal, historyId).",
+    category: "gmail",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { account: { type: "string", description: "Optional email or alias (defaults to default Gmail account)." } },
+    },
+  },
+  {
+    name: "gmail_search",
+    description: "Search or list Gmail messages using full Gmail query syntax (e.g. 'is:unread from:hdfc newer_than:7d').",
+    category: "gmail",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        q: { type: "string" },
+        labelIds: { type: "array", items: { type: "string" } },
+        maxResults: { type: "number", minimum: 1, maximum: 100, default: 20 },
+        pageToken: { type: "string" },
+        includeSpamTrash: { type: "boolean", default: false },
+      },
+    },
+  },
+  {
+    name: "gmail_read",
+    description: "Read a full Gmail message by id (decoded body, headers, labels, attachment metadata).",
+    category: "gmail",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        id: { type: "string" },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "gmail_attachment_download",
+    description: "Download a Gmail attachment by messageId and attachmentId (returns base64).",
+    category: "gmail",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        messageId: { type: "string" },
+        attachmentId: { type: "string" },
+      },
+      required: ["messageId", "attachmentId"],
+    },
+  },
+  {
+    name: "gmail_thread_get",
+    description: "Read an entire Gmail conversation thread with all messages.",
+    category: "gmail",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        threadId: { type: "string" },
+      },
+      required: ["threadId"],
+    },
+  },
+  {
+    name: "gmail_send",
+    description: "Send an email from a connected Gmail account.",
+    category: "gmail",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        to: { type: "string" },
+        subject: { type: "string" },
+        body: { type: "string" },
+        cc: { type: "string" },
+        bcc: { type: "string" },
+        replyTo: { type: "string" },
+        html: { type: "boolean", default: false },
+        threadId: { type: "string" },
+        inReplyTo: { type: "string" },
+      },
+      required: ["to", "subject", "body"],
+    },
+  },
+  {
+    name: "gmail_reply",
+    description: "Reply directly inside an existing Gmail thread by messageId.",
+    category: "gmail",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        messageId: { type: "string" },
+        body: { type: "string" },
+        replyAll: { type: "boolean", default: false },
+        html: { type: "boolean", default: false },
+      },
+      required: ["messageId", "body"],
+    },
+  },
+  {
+    name: "gmail_drafts_list",
+    description: "List Gmail drafts.",
+    category: "gmail",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        maxResults: { type: "number", minimum: 1, maximum: 50, default: 20 },
+      },
+    },
+  },
+  {
+    name: "gmail_draft_create",
+    description: "Create a Gmail draft.",
+    category: "gmail",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        to: { type: "string" },
+        subject: { type: "string" },
+        body: { type: "string" },
+        cc: { type: "string" },
+        bcc: { type: "string" },
+        html: { type: "boolean", default: false },
+        threadId: { type: "string" },
+      },
+      required: ["to", "subject", "body"],
+    },
+  },
+  {
+    name: "gmail_draft_send",
+    description: "Send an existing Gmail draft by draftId.",
+    category: "gmail",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        draftId: { type: "string" },
+      },
+      required: ["draftId"],
+    },
+  },
+  {
+    name: "gmail_modify",
+    description: "Bulk add/remove Gmail labels on messages (mark read, unread, star, archive, move to label).",
+    category: "gmail",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        ids: { type: "array", items: { type: "string" } },
+        addLabelIds: { type: "array", items: { type: "string" } },
+        removeLabelIds: { type: "array", items: { type: "string" } },
+      },
+      required: ["ids"],
+    },
+  },
+  {
+    name: "gmail_trash",
+    description: "Move Gmail messages to Trash or permanently delete (permanent=true). Defaults to dryRun=true.",
+    category: "gmail",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        ids: { type: "array", items: { type: "string" } },
+        permanent: { type: "boolean", default: false },
+        dryRun: { type: "boolean", default: true },
+      },
+      required: ["ids"],
+    },
+  },
+  {
+    name: "gmail_labels_list",
+    description: "List all system and custom Gmail labels.",
+    category: "gmail",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { account: { type: "string" } },
+    },
+  },
+  {
+    name: "gmail_label_create",
+    description: "Create a custom Gmail label.",
+    category: "gmail",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        name: { type: "string" },
+        labelListVisibility: { type: "string", enum: ["labelShow", "labelShowIfUnread", "labelHide"], default: "labelShow" },
+        messageListVisibility: { type: "string", enum: ["show", "hide"], default: "show" },
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "gmail_label_delete",
+    description: "Delete a custom Gmail label by labelId.",
+    category: "gmail",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        labelId: { type: "string" },
+      },
+      required: ["labelId"],
+    },
+  },
+  {
+    name: "gmail_filters_list",
+    description: "List Gmail auto-routing filters.",
+    category: "gmail",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { account: { type: "string" } },
+    },
+  },
+  {
+    name: "gmail_filter_create",
+    description: "Create a Gmail filter rule (auto-label, archive, mark read, forward, star).",
+    category: "gmail",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        criteria: { type: "object" },
+        action: { type: "object" },
+      },
+      required: ["criteria", "action"],
+    },
+  },
+  {
+    name: "gmail_vacation_set",
+    description: "Get (omit enableAutoReply) or update Gmail Out-of-Office vacation auto-responder.",
+    category: "gmail",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        getOnly: { type: "boolean", default: false },
+        enableAutoReply: { type: "boolean" },
+        responseSubject: { type: "string" },
+        responseBodyPlainText: { type: "string" },
+        restrictToContacts: { type: "boolean", default: false },
+        restrictToDomain: { type: "boolean", default: false },
+      },
     },
   },
 ];

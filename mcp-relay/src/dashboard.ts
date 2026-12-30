@@ -126,6 +126,20 @@ export function renderDashboardHtml(): string {
 
       <div class="card">
         <h2>
+          <span>Gmail Accounts</span>
+          <span class="pill" id="gmailPill">0 connected</span>
+        </h2>
+        <div id="gmailNotice" class="muted" style="margin-bottom:8px"></div>
+        <div class="row" style="margin-bottom:10px">
+          <input id="gmailAlias" placeholder="Optional alias (e.g. personal, work)" style="flex:1" />
+          <button class="btn" id="connectGmailBtn">+ Connect Gmail</button>
+        </div>
+        <div id="gmailRedirectRow" class="muted" style="margin-bottom:8px;word-break:break-all"></div>
+        <div id="gmailList"></div>
+      </div>
+
+      <div class="card">
+        <h2>
           <span>Live Audit Log</span>
           <span class="muted" id="auditCount">0 calls</span>
         </h2>
@@ -340,17 +354,82 @@ $('runToolBtn').addEventListener('click', async () => {
   refreshStatus();
 });
 
+async function refreshGmail() {
+  try {
+    const g = await api('/api/gmail/accounts');
+    const accs = g.accounts || [];
+    const pill = $('gmailPill');
+    pill.textContent = g.configured ? \`\${accs.length} connected\` : 'OAuth not set';
+    pill.className = 'pill ' + (g.configured ? (accs.length ? 'ok' : '') : 'err');
+    $('gmailRedirectRow').textContent = 'Redirect URI: ' + (g.redirectUri || '');
+    $('connectGmailBtn').disabled = !g.configured;
+    const list = $('gmailList');
+    list.innerHTML = '';
+    if (!accs.length) {
+      list.innerHTML = '<span class="muted">No Gmail accounts linked yet.</span>';
+      return;
+    }
+    for (const a of accs) {
+      const row = document.createElement('div');
+      row.className = 'metric';
+      row.style.marginBottom = '8px';
+      row.style.display = 'flex';
+      row.style.justifyContent = 'space-between';
+      row.style.alignItems = 'center';
+      row.style.gap = '8px';
+      row.innerHTML = \`<div><div class="v" style="font-size:13px">\${esc(a.email)} \${a.isDefault ? '<span class="tag ok">DEFAULT</span>' : ''}</div><div class="k">alias: \${esc(a.alias)}</div></div><div class="row">\${a.isDefault ? '' : \`<button class="btn secondary" data-gm-def="\${esc(a.email)}" style="padding:5px 8px;font-size:11px">Default</button>\`}<button class="btn danger" data-gm-del="\${esc(a.email)}" style="padding:5px 8px;font-size:11px">Remove</button></div>\`;
+      list.appendChild(row);
+    }
+    list.querySelectorAll('[data-gm-def]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await api('/api/gmail/accounts/' + encodeURIComponent(btn.dataset.gmDef) + '/default', { method: 'POST' });
+        refreshGmail();
+      });
+    });
+    list.querySelectorAll('[data-gm-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Disconnect ' + btn.dataset.gmDel + '?')) return;
+        await api('/api/gmail/accounts/' + encodeURIComponent(btn.dataset.gmDel), { method: 'DELETE' });
+        refreshGmail();
+      });
+    });
+  } catch {}
+}
+
+$('connectGmailBtn').addEventListener('click', async () => {
+  const alias = $('gmailAlias').value.trim();
+  const data = await api('/api/gmail/auth-url?alias=' + encodeURIComponent(alias));
+  if (data.ok && data.url) {
+    window.location.href = data.url;
+  } else {
+    $('gmailNotice').textContent = data.error || 'Failed creating OAuth URL';
+  }
+});
+
 (async function init() {
+  const qs = new URLSearchParams(window.location.search);
+  if (qs.get('gmail_connected')) {
+    $('gmailNotice').textContent = 'Connected Gmail: ' + qs.get('gmail_connected');
+    $('gmailNotice').style.color = 'var(--ok)';
+    window.history.replaceState({}, '', '/dashboard');
+  } else if (qs.get('gmail_error')) {
+    $('gmailNotice').textContent = 'Gmail OAuth error: ' + qs.get('gmail_error');
+    $('gmailNotice').style.color = 'var(--err)';
+    window.history.replaceState({}, '', '/dashboard');
+  }
   try {
     await api('/api/status');
     showApp();
     await loadTools();
     await refreshStatus();
+    await refreshGmail();
   } catch {
     showLogin();
   }
   setInterval(() => {
-    if (!$('appView').classList.contains('hidden')) refreshStatus();
+    if (!$('appView').classList.contains('hidden')) {
+      refreshStatus();
+    }
   }, 3000);
 })();
 </script>
