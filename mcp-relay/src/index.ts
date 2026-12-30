@@ -12,6 +12,12 @@ import { GmailManager } from "./gmail.js";
 import { DriveManager } from "./drive.js";
 import { GoogleServicesManager } from "./google_services.js";
 import { YouTubeManager } from "./youtube.js";
+import { MySoulDB } from "./db.js";
+import { PrivateVault } from "./vault.js";
+import { MemoryManager } from "./memory.js";
+import { FinanceManager } from "./finance.js";
+import { GeminiClient } from "./gemini.js";
+import { TelegramBot } from "./telegram.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const API_KEY = (process.env.API_KEY ?? "").trim();
@@ -25,6 +31,11 @@ const gmail = new GmailManager({ apiKey: API_KEY });
 const drive = new DriveManager(gmail);
 const gsvc = new GoogleServicesManager(gmail);
 const yt = new YouTubeManager(gmail);
+const db = new MySoulDB({ apiKey: API_KEY });
+const vault = new PrivateVault(db);
+const memory = new MemoryManager(db);
+const finance = new FinanceManager(db, gmail, bridge);
+const gemini = new GeminiClient(db);
 const app = express();
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: "15mb" }));
@@ -82,19 +93,45 @@ function requireAuth(req: Request, res: Response, next: NextFunction): void {
   next();
 }
 
+let telegram: TelegramBot;
+
 async function dispatchTool(
   name: string,
   args: Record<string, unknown>,
   source: "mcp" | "rest" | "dashboard",
 ): Promise<ToolResultPayload> {
-  if (gmail.isGmailTool(name) || drive.isDriveTool(name) || yt.isYouTubeTool(name) || gsvc.isGoogleServiceTool(name)) {
-    const result = yt.isYouTubeTool(name)
-      ? await yt.callTool(name, args)
-      : gsvc.isGoogleServiceTool(name)
-        ? await gsvc.callTool(name, args)
-        : drive.isDriveTool(name)
-          ? await drive.callTool(name, args)
-          : await gmail.callTool(name, args);
+  const isServerTool =
+    gmail.isGmailTool(name) ||
+    drive.isDriveTool(name) ||
+    yt.isYouTubeTool(name) ||
+    gsvc.isGoogleServiceTool(name) ||
+    memory.isMemoryTool(name) ||
+    finance.isFinanceTool(name) ||
+    name === "telegram_send_briefing";
+
+  if (isServerTool) {
+    let result: ToolResultPayload;
+    if (name === "telegram_send_briefing") {
+      const started = Date.now();
+      try {
+        const res = await telegram.sendBriefing();
+        result = { ok: true, content: [{ type: "text", text: JSON.stringify(res, null, 2) }], durationMs: Date.now() - started };
+      } catch (err) {
+        result = { ok: false, error: err instanceof Error ? err.message : String(err), durationMs: Date.now() - started };
+      }
+    } else if (memory.isMemoryTool(name)) {
+      result = await memory.callTool(name, args);
+    } else if (finance.isFinanceTool(name)) {
+      result = await finance.callTool(name, args);
+    } else if (yt.isYouTubeTool(name)) {
+      result = await yt.callTool(name, args);
+    } else if (gsvc.isGoogleServiceTool(name)) {
+      result = await gsvc.callTool(name, args);
+    } else if (drive.isDriveTool(name)) {
+      result = await drive.callTool(name, args);
+    } else {
+      result = await gmail.callTool(name, args);
+    }
     const firstText = result.content?.find((c) => c.type === "text")?.text;
     bridge.pushAudit({
       id: randomUUID(),
@@ -112,9 +149,23 @@ async function dispatchTool(
   return bridge.callTool(name, args, source, 60_000);
 }
 
+telegram = new TelegramBot({
+  store: db,
+  vault,
+  memory,
+  finance,
+  gemini,
+  gmail,
+  gsvc,
+  yt,
+  bridge,
+  dispatchTool,
+  getTools: () => bridge.getTools(),
+});
+
 function createMcpServer(): Server {
   const server = new Server(
-    { name: "mysoul-android-companion", version: "2.1.0" },
+    { name: "mysoul-android-companion", version: "3.0.0" },
     { capabilities: { tools: {} } },
   );
 
@@ -165,9 +216,11 @@ function createMcpServer(): Server {
 app.get("/health", (_req, res) => {
   res.json({
     ok: true,
-    version: "2.1.0",
+    version: "3.0.0",
     phoneConnected: bridge.isConnected(),
     gmailAccounts: gmail.listAccountsPublic().length,
+    telegramRunning: telegram.getStatus().running,
+    geminiConfigured: gemini.isConfigured(),
     uptimeSec: Math.round(process.uptime()),
   });
 });
@@ -276,6 +329,164 @@ app.post("/api/tools/:name", requireAuth, async (req, res) => {
   res.status(result.ok ? 200 : 502).json(result);
 });
 
+// ---- v3.0.0 Dashboard APIs (Memory, Finance, Vault labels, Telegram, Backups) ----
+app.get("/api/v3/overview", requireAuth, (_req, res) => {
+  res.json({
+    db: db.getStats(),
+    gemini: gemini.getStatus(),
+    telegram: telegram.getStatus(),
+    recentScans: finance.listScanRuns(5),
+    telegramAudit: db.getTelegramAudit(20),
+  });
+});
+
+app.get("/api/memories", requireAuth, (req, res) => {
+  const q = typeof req.query.q === "string" ? req.query.q : "";
+  const category = typeof req.query.category === "string" ? req.query.category : undefined;
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit ?? 50)));
+  const memories = q.trim() ? memory.search(q, limit, category) : memory.list(category, limit);
+  res.json({ memories });
+});
+
+app.post("/api/memories", requireAuth, (req, res) => {
+  try {
+    const content = typeof req.body?.content === "string" ? req.body.content : "";
+    const category = typeof req.body?.category === "string" ? req.body.category : "general";
+    const tags = typeof req.body?.tags === "string" ? req.body.tags : "";
+    const out = memory.save({ content, category, tags, source: "dashboard" });
+    res.json({ ok: true, ...out });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.put("/api/memories/:id", requireAuth, (req, res) => {
+  const id = Number(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
+  const out = memory.update(id, {
+    content: typeof req.body?.content === "string" ? req.body.content : undefined,
+    category: typeof req.body?.category === "string" ? req.body.category : undefined,
+    tags: typeof req.body?.tags === "string" ? req.body.tags : undefined,
+  });
+  res.status(out.memory ? 200 : 404).json({ ok: Boolean(out.memory), ...out });
+});
+
+app.delete("/api/memories/:id", requireAuth, (req, res) => {
+  const id = Number(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
+  res.json({ ok: memory.delete(id) });
+});
+
+app.get("/api/finance/summary", requireAuth, (req, res) => {
+  const month = typeof req.query.month === "string" ? req.query.month : undefined;
+  res.json({
+    summary: finance.getSummary(month),
+    tripsOrders: finance.listTripsOrders(undefined, 25),
+    subscriptions: finance.listSubscriptions(),
+    scans: finance.listScanRuns(10),
+  });
+});
+
+app.get("/api/finance/transactions", requireAuth, (req, res) => {
+  res.json({
+    transactions: finance.listTransactions({
+      month: typeof req.query.month === "string" ? req.query.month : undefined,
+      category: typeof req.query.category === "string" ? req.query.category : undefined,
+      limit: Number(req.query.limit ?? 50),
+    }),
+  });
+});
+
+app.get("/api/finance/bills", requireAuth, (req, res) => {
+  res.json({ bills: finance.listBills(typeof req.query.status === "string" ? req.query.status : undefined) });
+});
+
+app.post("/api/finance/bills/:id/paid", requireAuth, (req, res) => {
+  const id = Number(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
+  res.json({ ok: finance.markBillPaid(id) });
+});
+
+app.post("/api/finance/scan", requireAuth, async (req, res) => {
+  try {
+    const out = await finance.scan({
+      includeSms: req.body?.includeSms !== false,
+      includeEmail: req.body?.includeEmail !== false,
+      syncSheet: Boolean(req.body?.syncSheet),
+      createCalendarReminders: req.body?.createCalendarReminders !== false,
+    });
+    res.json(out);
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post("/api/finance/sync-sheet", requireAuth, async (_req, res) => {
+  try {
+    const out = await finance.syncToSheet();
+    res.json({ ok: true, ...out });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get("/api/finance/cards", requireAuth, (_req, res) => {
+  res.json({ cards: finance.listCards() });
+});
+
+app.post("/api/finance/cards", requireAuth, (req, res) => {
+  try {
+    const card = finance.addCard({
+      bank: String(req.body?.bank ?? ""),
+      nickname: typeof req.body?.nickname === "string" ? req.body.nickname : undefined,
+      last4: String(req.body?.last4 ?? ""),
+      billingDay: req.body?.billingDay != null ? Number(req.body.billingDay) : undefined,
+      dueDay: req.body?.dueDay != null ? Number(req.body.dueDay) : undefined,
+      creditLimit: req.body?.creditLimit != null ? Number(req.body.creditLimit) : undefined,
+      notes: typeof req.body?.notes === "string" ? req.body.notes : undefined,
+    });
+    res.json({ ok: true, card });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.delete("/api/finance/cards/:id", requireAuth, (req, res) => {
+  const id = Number(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
+  res.json({ ok: finance.deleteCard(id) });
+});
+
+// Vault metadata ONLY — decrypted values stay strictly inside Telegram /vault get
+app.get("/api/vault/labels", requireAuth, (_req, res) => {
+  res.json({ labels: vault.listLabels() });
+});
+
+app.delete("/api/vault/labels/:label", requireAuth, (req, res) => {
+  const label = Array.isArray(req.params.label) ? req.params.label[0] : req.params.label;
+  res.json({ ok: vault.delete(decodeURIComponent(label)) });
+});
+
+app.post("/api/backup/now", requireAuth, async (_req, res) => {
+  try {
+    const out = await finance.backupToDrive();
+    res.json({ ok: true, ...out });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post("/api/telegram/readonly", requireAuth, (req, res) => {
+  const enabled = Boolean(req.body?.enabled);
+  telegram.setReadOnly(enabled);
+  res.json({ ok: true, readOnly: telegram.isReadOnly() });
+});
+
+app.post("/api/telegram/briefing", requireAuth, async (_req, res) => {
+  try {
+    const out = await telegram.sendBriefing();
+    res.json({ ok: true, ...out });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
 // ---- MCP Streamable HTTP Endpoint (stateless for rock-solid multi-AI concurrency) ----
 app.post("/mcp", requireAuth, async (req, res) => {
   try {
@@ -336,10 +547,13 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`[mysoul-relay] v2.1.0 listening on http://0.0.0.0:${PORT}`);
+  console.log(`[mysoul-relay] v3.0.0 listening on http://0.0.0.0:${PORT}`);
   console.log(`  MCP endpoint : POST /mcp (${bridge.getTools().length} tools)`);
   console.log(`  REST API     : GET /api/tools, POST /api/tools/:name`);
   console.log(`  Phone WS     : GET /ws/phone`);
   console.log(`  Google OAuth : ${gmail.isConfigured() ? "CONFIGURED" : "NOT CONFIGURED"} (${gmail.listAccountsPublic().length} accounts — All Google Services + YouTube Studio/Analytics)`);
+  console.log(`  SQLite DB    : ${db.dbPath} (FTS5 + AES-256-GCM Vault)`);
+  console.log(`  Gemini AI    : ${gemini.isConfigured() ? `CONFIGURED (${gemini.getStatus().model})` : "NOT CONFIGURED"}`);
   console.log(`  Dashboard    : GET /dashboard`);
+  telegram.start();
 });

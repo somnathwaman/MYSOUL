@@ -19,7 +19,10 @@ export interface ToolDefinition {
     | "gdocs"
     | "gsheets"
     | "gslides"
-    | "youtube";
+    | "youtube"
+    | "memory"
+    | "finance"
+    | "telegram";
   risky: boolean;
   inputSchema: JsonSchema;
 }
@@ -2441,5 +2444,185 @@ export const DEFAULT_TOOLS: ToolDefinition[] = [
         endDate: { type: "string" },
       },
     },
+  },
+  // ---- PERSONAL MEMORY & SECOND BRAIN (v3.0.0 — SQLite FTS5) ----
+  {
+    name: "memory_save",
+    description: "Save a personal fact, preference, note, or idea into MYSOUL's shared SQLite FTS5 memory (redacts card/CVV/PIN digits automatically).",
+    category: "memory",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        content: { type: "string" },
+        category: { type: "string", default: "general" },
+        tags: { type: "string", description: "Comma-separated tags." },
+        source: { type: "string", default: "mcp" },
+      },
+      required: ["content"],
+    },
+  },
+  {
+    name: "memory_search",
+    description: "Search MYSOUL's shared personal memories using SQLite FTS5 keyword search.",
+    category: "memory",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string" },
+        category: { type: "string" },
+        limit: { type: "number", minimum: 1, maximum: 100, default: 20 },
+      },
+      required: ["query"],
+    },
+  },
+  {
+    name: "memory_list",
+    description: "List recent saved personal memories (optionally filtered by category).",
+    category: "memory",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        category: { type: "string" },
+        limit: { type: "number", minimum: 1, maximum: 200, default: 30 },
+      },
+    },
+  },
+  {
+    name: "memory_delete",
+    description: "Delete a saved personal memory by numeric id.",
+    category: "memory",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "number" } },
+      required: ["id"],
+    },
+  },
+  // ---- PERSONAL FINANCE & LIFE ADMIN (v3.0.0 — read-only, masked, omwaman1 + SMS) ----
+  {
+    name: "finance_scan",
+    description: "Manually run a read-only local scan over omwaman1@gmail.com Gmail and Android SMS to extract INR transactions, bills, travel PNRs, deliveries, and subscriptions. Skips OTPs and masks account numbers locally (zero LLM calls).",
+    category: "finance",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string", default: "omwaman1@gmail.com" },
+        includeSms: { type: "boolean", default: true },
+        includeEmail: { type: "boolean", default: true },
+        maxEmails: { type: "number", minimum: 5, maximum: 80, default: 40 },
+        maxSms: { type: "number", minimum: 20, maximum: 500, default: 250 },
+        createCalendarReminders: { type: "boolean", default: true },
+        syncSheet: { type: "boolean", default: false },
+      },
+    },
+  },
+  {
+    name: "finance_summary",
+    description: "Get monthly INR spending summary, income, net, top categories, channel breakdown, and open bills.",
+    category: "finance",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { month: { type: "string", description: "YYYY-MM (defaults to current IST month)." } },
+    },
+  },
+  {
+    name: "finance_transactions",
+    description: "List masked INR transactions parsed from omwaman1 Gmail and Android SMS.",
+    category: "finance",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        month: { type: "string" },
+        category: { type: "string" },
+        limit: { type: "number", minimum: 1, maximum: 200, default: 40 },
+      },
+    },
+  },
+  {
+    name: "finance_bills",
+    description: "List detected bills & credit-card statements (due dates, masked account) or mark a bill paid.",
+    category: "finance",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["open", "paid"] },
+        markPaidId: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "finance_trips_orders",
+    description: "List detected travel PNRs (flight, train, bus, hotel) and package deliveries.",
+    category: "finance",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["flight", "train", "bus", "hotel", "delivery"] },
+        limit: { type: "number", minimum: 1, maximum: 100, default: 40 },
+      },
+    },
+  },
+  {
+    name: "finance_subscriptions",
+    description: "List detected recurring subscriptions and estimated next renewal dates.",
+    category: "finance",
+    risky: false,
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "finance_cards_manage",
+    description: "List, add, or delete masked card metadata ONLY (bank, nickname, last 4 digits, billing day, due day, credit limit). Full card numbers and CVVs are blocked.",
+    category: "finance",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["list", "add", "delete"], default: "list" },
+        id: { type: "number" },
+        bank: { type: "string" },
+        nickname: { type: "string" },
+        last4: { type: "string" },
+        billingDay: { type: "number" },
+        dueDay: { type: "number" },
+        creditLimit: { type: "number" },
+        notes: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "finance_sync_sheet",
+    description: "Export MYSOUL Finance Dashboard (Summary, Transactions, Bills, Trips & Orders, Subscriptions, Cards) to a Google Sheet in omwaman1@gmail.com.",
+    category: "finance",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { account: { type: "string", default: "omwaman1@gmail.com" } },
+    },
+  },
+  {
+    name: "db_backup_now",
+    description: "Create an AES-256-GCM encrypted backup of MYSOUL's SQLite database and upload it to MYSOUL-Backups in omwaman1@gmail.com Google Drive.",
+    category: "finance",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { account: { type: "string", default: "omwaman1@gmail.com" } },
+    },
+  },
+  // ---- TELEGRAM COMPANION (v3.0.0) ----
+  {
+    name: "telegram_send_briefing",
+    description: "Generate and send the MYSOUL morning briefing (Finance, Calendar, Tasks, unread count, YouTube stats, phone battery) to the owner's locked Telegram chat.",
+    category: "telegram",
+    risky: false,
+    inputSchema: { type: "object", properties: {} },
   },
 ];

@@ -75,13 +75,59 @@ async function run() {
   const headers = { Authorization: `Bearer ${API_KEY}`, "Content-Type": "application/json" };
   const status = await fetch(`${BASE}/api/status`, { headers }).then((r) => r.json());
   assert(status.connected === true, "phone should be connected");
-  assert(status.toolCount >= 166, `expected >= 166 tools, got ${status.toolCount}`);
+  assert(status.toolCount >= 180, `expected >= 180 tools, got ${status.toolCount}`);
   console.log(`[PASS] /api/status connected=true, tools=${status.toolCount}`);
 
   // 4b. Verify server-side Gmail tool responds cleanly even without OAuth configured
   const gm = await fetch(`${BASE}/api/tools/gmail_accounts`, { method: "POST", headers, body: "{}" }).then((r) => r.json());
   assert(gm.ok === true && gm.content?.[0]?.text?.includes("redirectUri"), "gmail_accounts tool failed");
   console.log("[PASS] server-side gmail_accounts tool");
+
+  // 4c. Verify v3.0.0 Memory (SQLite FTS5) + Finance card CVV/PAN block + overview
+  const memSave = await fetch(`${BASE}/api/tools/memory_save`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ content: "Robotics workshop on Arduino Uno R4 next Saturday", category: "ideas", tags: "robotics,youtube" }),
+  }).then((r) => r.json());
+  assert(memSave.ok === true, "memory_save failed");
+  const savedMem = JSON.parse(memSave.content[0].text).memory;
+
+  const memSearch = await fetch(`${BASE}/api/tools/memory_search`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ query: "Arduino" }),
+  }).then((r) => r.json());
+  assert(memSearch.ok === true && memSearch.content[0].text.includes("Arduino"), "memory_search FTS5 failed");
+
+  const memDel = await fetch(`${BASE}/api/tools/memory_delete`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ id: savedMem.id }),
+  }).then((r) => r.json());
+  assert(memDel.ok === true, "memory_delete failed");
+  console.log("[PASS] v3.0.0 SQLite FTS5 memory save/search/delete");
+
+  const cardBlocked = await fetch(`${BASE}/api/finance/cards`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ bank: "HDFC", last4: "1111", notes: "cvv: 999" }),
+  });
+  assert(cardBlocked.status === 400, `expected CVV to be blocked (400), got ${cardBlocked.status}`);
+
+  const cardOk = await fetch(`${BASE}/api/finance/cards`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ bank: "HDFC", nickname: "Millennia", last4: "4321", dueDay: 25 }),
+  }).then((r) => r.json());
+  assert(cardOk.ok === true && cardOk.card.last4 === "4321", "masked card add failed");
+  await fetch(`${BASE}/api/finance/cards/${cardOk.card.id}`, { method: "DELETE", headers });
+  console.log("[PASS] v3.0.0 masked card CRUD & CVV/PAN block");
+
+  const ov = await fetch(`${BASE}/api/v3/overview`, { headers }).then((r) => r.json());
+  assert(ov.db && ov.telegram && ov.gemini, "v3 overview missing sections");
+  const vl = await fetch(`${BASE}/api/vault/labels`, { headers }).then((r) => r.json());
+  assert(Array.isArray(vl.labels), "vault labels endpoint failed");
+  console.log("[PASS] v3.0.0 /api/v3/overview & /api/vault/labels");
 
   // 5. REST parallel tool calls (no lock!)
   const [r1, r2] = await Promise.all([
@@ -115,7 +161,7 @@ async function run() {
     headers: mcpHeaders,
     body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
   }).then((r) => r.json());
-  assert(listRes.result?.tools?.length >= 40, "MCP tools/list failed");
+  assert(listRes.result?.tools?.length >= 180, "MCP tools/list failed");
   console.log(`[PASS] MCP tools/list (${listRes.result.tools.length} tools)`);
 
   const callRes = await fetch(`${BASE}/mcp`, {
@@ -128,8 +174,8 @@ async function run() {
 
   // 7. Dashboard HTML check
   const dash = await fetch(`${BASE}/dashboard`).then((r) => r.text());
-  assert(dash.includes("MYSOUL"), "dashboard HTML missing");
-  console.log("[PASS] /dashboard HTML served");
+  assert(dash.includes("MYSOUL") && dash.includes("tabMemory") && dash.includes("tabFinance") && dash.includes("tabTelegram"), "dashboard HTML missing v3 tabs");
+  console.log("[PASS] /dashboard HTML served (with v3.0.0 tabs)");
 
   ws.close();
   console.log("\nALL TESTS PASSED.");

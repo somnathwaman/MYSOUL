@@ -44,6 +44,10 @@ export function renderDashboardHtml(): string {
   .tag { font-size: 10px; padding: 2px 6px; border-radius: 4px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); }
   .tag.ok { color: var(--ok); }
   .tag.err { color: var(--err); }
+  .tabs { max-width: 1280px; margin: 14px auto 0; padding: 0 20px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .tab-btn { background: var(--panel); color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .single-col { max-width: 1280px; margin: 0 auto; padding: 20px; }
 </style>
 </head>
 <body>
@@ -62,6 +66,7 @@ export function renderDashboardHtml(): string {
   <header>
     <div class="brand">
       <span>MYSOUL</span>
+      <span class="tag">v3.0.0</span>
       <span id="statusPill" class="pill err">Offline</span>
     </div>
     <div class="row">
@@ -70,7 +75,14 @@ export function renderDashboardHtml(): string {
     </div>
   </header>
 
-  <main>
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="tabControl">Control Center</button>
+    <button class="tab-btn" data-tab="tabMemory">Memory & Notes</button>
+    <button class="tab-btn" data-tab="tabFinance">Finance & Life</button>
+    <button class="tab-btn" data-tab="tabTelegram">Telegram & Vault</button>
+  </nav>
+
+  <main id="tabControl">
     <section>
       <div class="card">
         <h2>Device Telemetry</h2>
@@ -154,6 +166,122 @@ export function renderDashboardHtml(): string {
       </div>
     </section>
   </main>
+
+  <div id="tabMemory" class="single-col hidden">
+    <div class="card">
+      <h2><span>Add Personal Memory</span><span class="tag ok">SQLite FTS5</span></h2>
+      <div class="row" style="margin-bottom:8px">
+        <input id="memCategory" placeholder="Category (general, ideas, pref)" style="max-width:220px" />
+        <input id="memTags" placeholder="Tags (comma-separated)" style="flex:1" />
+      </div>
+      <textarea id="memContent" placeholder="Write a fact, note, or YouTube idea to remember (card/CVV/PIN digits auto-redacted)..."></textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="btn" id="memSaveBtn">Save Memory</button>
+        <span id="memNotice" class="muted"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2><span>Saved Memories</span><span class="muted" id="memCount">0 items</span></h2>
+      <div class="row" style="margin-bottom:10px">
+        <input id="memSearch" placeholder="Search memories (FTS5 keyword search)..." style="flex:1" />
+        <button class="btn secondary" id="memSearchBtn">Search</button>
+      </div>
+      <table>
+        <thead><tr><th>ID</th><th>Category</th><th>Content</th><th>Tags</th><th>Src</th><th></th></tr></thead>
+        <tbody id="memBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="tabFinance" class="single-col hidden">
+    <div class="card">
+      <h2><span>Finance & Life Admin (Read-Only · omwaman1 + SMS)</span><span class="tag ok">Manual Scan Only</span></h2>
+      <div class="row" style="margin-bottom:12px">
+        <button class="btn" id="finScanBtn">Run Manual Scan</button>
+        <button class="btn secondary" id="finSyncBtn">Sync Google Sheet</button>
+        <button class="btn secondary" id="finBackupBtn">Encrypted Drive Backup</button>
+        <span id="finNotice" class="muted"></span>
+      </div>
+      <div class="grid-2" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+        <div class="metric"><div class="k">Month Spent</div><div class="v" id="finSpent">₹0</div></div>
+        <div class="metric"><div class="k">Month Income</div><div class="v" id="finIncome">₹0</div></div>
+        <div class="metric"><div class="k">Open Bills</div><div class="v" id="finBillsCount">0</div></div>
+        <div class="metric"><div class="k">Subscriptions</div><div class="v" id="finSubsCount">0</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2><span>Masked Cards (No CVV / No Full PAN)</span></h2>
+      <div class="row" style="margin-bottom:8px">
+        <input id="cardBank" placeholder="Bank (HDFC)" style="max-width:140px" />
+        <input id="cardNick" placeholder="Nickname" style="max-width:150px" />
+        <input id="cardLast4" placeholder="Last 4" maxlength="4" style="max-width:90px" />
+        <input id="cardDue" placeholder="Due day" type="number" min="1" max="31" style="max-width:90px" />
+        <input id="cardLimit" placeholder="Limit (INR)" type="number" style="max-width:130px" />
+        <button class="btn" id="cardAddBtn">Add Card</button>
+      </div>
+      <table>
+        <thead><tr><th>Bank</th><th>Nickname</th><th>Mask</th><th>Bill Day</th><th>Due Day</th><th>Limit</th><th></th></tr></thead>
+        <tbody id="cardBody"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2><span>Open & Recent Bills</span></h2>
+      <table>
+        <thead><tr><th>Biller</th><th>Amount</th><th>Due Date</th><th>Mask</th><th>Status</th><th></th></tr></thead>
+        <tbody id="billBody"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2><span>Recent Transactions (Masked)</span></h2>
+      <div style="overflow:auto;max-height:360px">
+        <table>
+          <thead><tr><th>Date</th><th>Dir</th><th>Amount</th><th>Channel</th><th>Merchant</th><th>Category</th><th>Mask</th></tr></thead>
+          <tbody id="txBody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <h2><span>Scan History</span></h2>
+      <table>
+        <thead><tr><th>Time</th><th>Sources</th><th>Summary</th><th>ms</th></tr></thead>
+        <tbody id="scanBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="tabTelegram" class="single-col hidden">
+    <div class="card">
+      <h2><span>Telegram Bot & Gemini Free AI</span><span class="pill" id="tgPill">—</span></h2>
+      <div class="grid-2" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));margin-bottom:12px">
+        <div class="metric"><div class="k">Bot Status</div><div class="v" id="tgBot">—</div></div>
+        <div class="metric"><div class="k">Gemini Model</div><div class="v" id="tgGemini">—</div></div>
+        <div class="metric"><div class="k">DB / Memories / Tx</div><div class="v" id="tgDb">—</div></div>
+        <div class="metric"><div class="k">Last Drive Backup</div><div class="v" id="tgBackup">—</div></div>
+      </div>
+      <div class="row">
+        <label class="pill" style="display:flex;align-items:center;gap:6px;cursor:pointer">
+          <input id="tgReadOnly" type="checkbox" style="width:auto" /> Telegram Read-Only Mode
+        </label>
+        <button class="btn" id="tgBriefBtn">Send Briefing Now</button>
+        <span id="tgNotice" class="muted"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2><span>Local Encrypted Vault (Labels Only)</span><span class="tag ok">AES-256-GCM · Never Sent to Gemini</span></h2>
+      <p class="muted" style="margin:0 0 8px">Decrypted values are only accessible directly inside Telegram via <code>/vault get &lt;label&gt;</code>.</p>
+      <table>
+        <thead><tr><th>Label</th><th>Category</th><th>Updated</th><th></th></tr></thead>
+        <tbody id="vaultBody"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2><span>Telegram Activity Log</span></h2>
+      <table>
+        <thead><tr><th>Time</th><th>Kind</th><th>Command</th><th>Summary</th><th>Status</th></tr></thead>
+        <tbody id="tgAuditBody"></tbody>
+      </table>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -411,6 +539,178 @@ $('connectGmailBtn').addEventListener('click', async () => {
   } else {
     $('gmailNotice').textContent = data.error || 'Failed creating OAuth URL';
   }
+});
+
+// ---- v3.0.0 Tab Navigation & Handlers ----
+document.querySelectorAll('.tab-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    ['tabControl', 'tabMemory', 'tabFinance', 'tabTelegram'].forEach((id) => $(id).classList.add('hidden'));
+    const target = btn.dataset.tab;
+    $(target).classList.remove('hidden');
+    if (target === 'tabMemory') refreshMemories();
+    if (target === 'tabFinance') refreshFinance();
+    if (target === 'tabTelegram') refreshTelegram();
+  });
+});
+
+async function refreshMemories(query = '') {
+  try {
+    const res = await api('/api/memories' + (query ? '?q=' + encodeURIComponent(query) : ''));
+    const rows = res.memories || [];
+    $('memCount').textContent = rows.length + ' items';
+    const tb = $('memBody');
+    tb.innerHTML = '';
+    for (const m of rows) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = \`<td>#\${m.id}</td><td><span class="tag">\${esc(m.category)}</span></td><td>\${esc(m.content)}</td><td>\${esc(m.tags)}</td><td>\${esc(m.source)}</td><td><button class="btn danger" data-mem-del="\${m.id}" style="padding:3px 7px;font-size:11px">Del</button></td>\`;
+      tb.appendChild(tr);
+    }
+    tb.querySelectorAll('[data-mem-del]').forEach((b) => b.addEventListener('click', async () => {
+      await api('/api/memories/' + b.dataset.memDel, { method: 'DELETE' });
+      refreshMemories($('memSearch').value.trim());
+    }));
+  } catch {}
+}
+
+$('memSaveBtn').addEventListener('click', async () => {
+  const content = $('memContent').value.trim();
+  if (!content) return;
+  const res = await api('/api/memories', { method: 'POST', body: JSON.stringify({ content, category: $('memCategory').value.trim() || 'general', tags: $('memTags').value.trim() }) });
+  $('memNotice').textContent = res.ok ? ('Saved #' + res.memory.id + (res.redacted ? ' (redacted sensitive digits)' : '')) : (res.error || 'Error');
+  $('memContent').value = '';
+  refreshMemories();
+});
+$('memSearchBtn').addEventListener('click', () => refreshMemories($('memSearch').value.trim()));
+
+async function refreshFinance() {
+  try {
+    const [sumRes, txRes, billRes, cardRes] = await Promise.all([
+      api('/api/finance/summary'),
+      api('/api/finance/transactions?limit=50'),
+      api('/api/finance/bills'),
+      api('/api/finance/cards'),
+    ]);
+    const s = sumRes.summary || {};
+    $('finSpent').textContent = '₹' + Math.round(s.totalSpent || 0).toLocaleString('en-IN');
+    $('finIncome').textContent = '₹' + Math.round(s.totalIncome || 0).toLocaleString('en-IN');
+    $('finBillsCount').textContent = (s.openBillsCount || 0) + ' (₹' + Math.round(s.openBillsTotal || 0).toLocaleString('en-IN') + ')';
+    $('finSubsCount').textContent = (sumRes.subscriptions || []).length;
+
+    const cb = $('cardBody'); cb.innerHTML = '';
+    for (const c of (cardRes.cards || [])) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = \`<td>\${esc(c.bank)}</td><td>\${esc(c.nickname)}</td><td><code>XX\${esc(c.last4)}</code></td><td>\${c.billing_day ?? '—'}</td><td>\${c.due_day ?? '—'}</td><td>\${c.credit_limit ? '₹' + Number(c.credit_limit).toLocaleString('en-IN') : '—'}</td><td><button class="btn danger" data-card-del="\${c.id}" style="padding:3px 7px;font-size:11px">Del</button></td>\`;
+      cb.appendChild(tr);
+    }
+    cb.querySelectorAll('[data-card-del]').forEach((b) => b.addEventListener('click', async () => {
+      await api('/api/finance/cards/' + b.dataset.cardDel, { method: 'DELETE' });
+      refreshFinance();
+    }));
+
+    const bb = $('billBody'); bb.innerHTML = '';
+    for (const b of (billRes.bills || [])) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = \`<td>\${esc(b.biller)}</td><td>₹\${Math.round(b.amount).toLocaleString('en-IN')}</td><td>\${esc(b.due_date || '—')}</td><td><code>\${esc(b.account_mask || '—')}</code></td><td><span class="tag \${b.status === 'paid' ? 'ok' : ''}">\${esc(b.status)}</span></td><td>\${b.status === 'open' ? \`<button class="btn secondary" data-bill-paid="\${b.id}" style="padding:3px 7px;font-size:11px">Mark Paid</button>\` : ''}</td>\`;
+      bb.appendChild(tr);
+    }
+    bb.querySelectorAll('[data-bill-paid]').forEach((b) => b.addEventListener('click', async () => {
+      await api('/api/finance/bills/' + b.dataset.billPaid + '/paid', { method: 'POST' });
+      refreshFinance();
+    }));
+
+    const tb = $('txBody'); tb.innerHTML = '';
+    for (const t of (txRes.transactions || [])) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = \`<td>\${esc(t.occurred_at)}</td><td><span class="tag \${t.direction === 'credit' ? 'ok' : 'err'}">\${esc(t.direction)}</span></td><td>₹\${Number(t.amount).toLocaleString('en-IN')}</td><td>\${esc(t.channel)}</td><td>\${esc(t.merchant)}</td><td>\${esc(t.category)}</td><td><code>\${esc(t.account_mask || '—')}</code></td>\`;
+      tb.appendChild(tr);
+    }
+
+    const sb = $('scanBody'); sb.innerHTML = '';
+    for (const sc of (sumRes.scans || [])) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = \`<td>\${new Date(sc.ts).toLocaleString()}</td><td>\${esc(sc.sources)}</td><td>\${esc(sc.summary)}</td><td>\${sc.duration_ms}</td>\`;
+      sb.appendChild(tr);
+    }
+  } catch {}
+}
+
+$('finScanBtn').addEventListener('click', async () => {
+  $('finNotice').textContent = 'Scanning omwaman1 Gmail + SMS...';
+  const res = await api('/api/finance/scan', { method: 'POST', body: JSON.stringify({}) });
+  $('finNotice').textContent = res.summary || res.error || 'Done';
+  refreshFinance();
+});
+$('finSyncBtn').addEventListener('click', async () => {
+  $('finNotice').textContent = 'Syncing Google Sheet...';
+  const res = await api('/api/finance/sync-sheet', { method: 'POST' });
+  $('finNotice').textContent = res.ok ? ('Synced ' + res.rowsWritten + ' rows: ' + res.url) : (res.error || 'Error');
+});
+$('finBackupBtn').addEventListener('click', async () => {
+  $('finNotice').textContent = 'Uploading encrypted backup...';
+  const res = await api('/api/backup/now', { method: 'POST' });
+  $('finNotice').textContent = res.ok ? ('Backup saved: ' + res.name) : (res.error || 'Error');
+});
+$('cardAddBtn').addEventListener('click', async () => {
+  const res = await api('/api/finance/cards', {
+    method: 'POST',
+    body: JSON.stringify({
+      bank: $('cardBank').value.trim(),
+      nickname: $('cardNick').value.trim(),
+      last4: $('cardLast4').value.trim(),
+      dueDay: $('cardDue').value ? Number($('cardDue').value) : undefined,
+      creditLimit: $('cardLimit').value ? Number($('cardLimit').value) : undefined,
+    }),
+  });
+  $('finNotice').textContent = res.ok ? 'Masked card saved.' : (res.error || 'Blocked');
+  if (res.ok) { $('cardBank').value = ''; $('cardNick').value = ''; $('cardLast4').value = ''; $('cardDue').value = ''; $('cardLimit').value = ''; }
+  refreshFinance();
+});
+
+async function refreshTelegram() {
+  try {
+    const [ov, vl] = await Promise.all([api('/api/v3/overview'), api('/api/vault/labels')]);
+    const tg = ov.telegram || {};
+    const gm = ov.gemini || {};
+    const db = ov.db || {};
+    $('tgPill').textContent = tg.running ? ('Online @' + (tg.botUsername || 'bot')) : (tg.configured ? 'Stopped' : 'Not configured');
+    $('tgPill').className = 'pill ' + (tg.running ? 'ok' : '');
+    $('tgBot').textContent = tg.running ? ('Locked (' + tg.lockedToUserIds + ' ID)') : 'Set TELEGRAM_BOT_TOKEN';
+    $('tgGemini').textContent = gm.configured ? (gm.model + (gm.rateLimited ? ' (429)' : '')) : 'Not configured';
+    $('tgDb').textContent = (db.dbSizeKb || 0) + ' KB · ' + (db.memories || 0) + ' / ' + (db.transactions || 0);
+    $('tgBackup').textContent = db.lastBackupFile || 'Never';
+    $('tgReadOnly').checked = Boolean(tg.readOnly);
+
+    const vb = $('vaultBody'); vb.innerHTML = '';
+    for (const l of (vl.labels || [])) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = \`<td><code>\${esc(l.label)}</code></td><td>\${esc(l.category)}</td><td>\${new Date(l.updatedAt).toLocaleString()}</td><td><button class="btn danger" data-vl-del="\${esc(l.label)}" style="padding:3px 7px;font-size:11px">Del</button></td>\`;
+      vb.appendChild(tr);
+    }
+    vb.querySelectorAll('[data-vl-del]').forEach((b) => b.addEventListener('click', async () => {
+      if (!confirm('Delete vault item ' + b.dataset.vlDel + '?')) return;
+      await api('/api/vault/labels/' + encodeURIComponent(b.dataset.vlDel), { method: 'DELETE' });
+      refreshTelegram();
+    }));
+
+    const ab = $('tgAuditBody'); ab.innerHTML = '';
+    for (const r of (ov.telegramAudit || [])) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = \`<td>\${new Date(r.ts).toLocaleTimeString()}</td><td>\${esc(r.kind)}</td><td><code>\${esc(r.command)}</code></td><td>\${esc(r.summary)}</td><td><span class="tag \${r.ok ? 'ok' : 'err'}">\${r.ok ? 'OK' : 'ERR'}</span></td>\`;
+      ab.appendChild(tr);
+    }
+  } catch {}
+}
+
+$('tgReadOnly').addEventListener('change', async (e) => {
+  const res = await api('/api/telegram/readonly', { method: 'POST', body: JSON.stringify({ enabled: e.target.checked }) });
+  $('tgNotice').textContent = res.ok ? ('Read-Only Mode: ' + (res.readOnly ? 'ON' : 'OFF')) : 'Error';
+});
+$('tgBriefBtn').addEventListener('click', async () => {
+  $('tgNotice').textContent = 'Building briefing...';
+  const res = await api('/api/telegram/briefing', { method: 'POST' });
+  $('tgNotice').textContent = res.ok ? (res.sent ? 'Briefing sent to Telegram.' : 'Preview generated (Telegram not configured).') : (res.error || 'Error');
 });
 
 (async function init() {

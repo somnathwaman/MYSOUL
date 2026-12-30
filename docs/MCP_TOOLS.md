@@ -1,4 +1,4 @@
-# MYSOUL MCP Tool Reference (166 Tools)
+# MYSOUL MCP Tool Reference (180 Tools)
 
 All tools are exposed over both:
 * **MCP Streamable HTTP:** `POST /mcp`
@@ -172,3 +172,17 @@ All tools are exposed over both:
 | youtube | `youtube_analytics_report` | | Custom YouTube Analytics v2 report (needs Analytics API + scope) |
 | youtube | `youtube_top_videos` | | Top videos by views/watch time (Analytics API v2) |
 | youtube | `youtube_traffic_sources` | | Traffic source breakdown (Analytics API v2) |
+| memory | `memory_save` | | Save fact/note/idea to shared SQLite FTS5 memory (redacts card/CVV/PIN) |
+| memory | `memory_search` | | Keyword search saved memories via SQLite FTS5 |
+| memory | `memory_list` | | List recent saved memories |
+| memory | `memory_delete` | ✓ | Delete a saved memory by ID |
+| finance | `finance_scan` | | Manual read-only local scan of `omwaman1@gmail.com` Gmail + phone SMS (no LLM, skips OTPs) |
+| finance | `finance_summary` | | Monthly INR spending summary, income, net, categories, open bills |
+| finance | `finance_transactions` | | List masked INR transactions |
+| finance | `finance_bills` | | List open/paid bills or mark a bill paid |
+| finance | `finance_trips_orders` | | List travel PNRs and package deliveries |
+| finance | `finance_subscriptions` | | List detected recurring subscriptions |
+| finance | `finance_cards_manage` | | Manage masked card metadata ONLY (last 4, billing/due day, limit; blocks CVV/PAN) |
+| finance | `finance_sync_sheet` | | Export Finance Dashboard to Google Sheet in `omwaman1@gmail.com` |
+| finance | `db_backup_now` | | Upload AES-256-GCM encrypted SQLite backup to `omwaman1` Google Drive |
+| telegram | `telegram_send_briefing` | | Generate and send morning briefing to locked Telegram chat |
