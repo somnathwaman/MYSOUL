@@ -10,6 +10,7 @@ const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 export const GMAIL_SCOPES = [
   "https://mail.google.com/",
   "https://www.googleapis.com/auth/gmail.settings.basic",
+  "https://www.googleapis.com/auth/drive",
 ].join(" ");
 
 export interface StoredGmailAccount {
@@ -20,6 +21,7 @@ export interface StoredGmailAccount {
   expiresAt?: number;
   addedAt: number;
   isDefault: boolean;
+  scopes?: string;
 }
 
 interface PendingOAuthState {
@@ -89,6 +91,7 @@ export class GmailManager {
       alias: a.alias,
       isDefault: a.isDefault,
       addedAt: a.addedAt,
+      hasDriveScope: Boolean(a.scopes?.includes("drive")),
       tokenCached: Boolean(a.accessToken && (a.expiresAt ?? 0) > Date.now() + 60_000),
     }));
   }
@@ -141,6 +144,7 @@ export class GmailManager {
     const accessToken = tokenData.access_token;
     const refreshToken = typeof tokenData.refresh_token === "string" ? tokenData.refresh_token : "";
     const expiresIn = typeof tokenData.expires_in === "number" ? tokenData.expires_in : 3600;
+    const grantedScope = typeof tokenData.scope === "string" ? tokenData.scope : "";
 
     // Fetch Gmail email address for this token
     const profRes = await fetch(`${GMAIL_API_BASE}/profile`, {
@@ -164,6 +168,7 @@ export class GmailManager {
       existing.refreshToken = finalRefresh;
       existing.accessToken = accessToken;
       existing.expiresAt = Date.now() + expiresIn * 1000;
+      if (grantedScope) existing.scopes = grantedScope;
     } else {
       this.accounts.push({
         email,
@@ -173,6 +178,7 @@ export class GmailManager {
         expiresAt: Date.now() + expiresIn * 1000,
         addedAt: Date.now(),
         isDefault: this.accounts.length === 0,
+        scopes: grantedScope,
       });
     }
     this.saveAccounts();
@@ -202,6 +208,12 @@ export class GmailManager {
 
   isGmailTool(name: string): boolean {
     return name.startsWith("gmail_");
+  }
+
+  async getAuthorizedAccount(ref?: string): Promise<{ email: string; alias: string; token: string }> {
+    const account = this.resolveAccount(ref);
+    const token = await this.getAccessToken(account);
+    return { email: account.email, alias: account.alias, token };
   }
 
   async callTool(name: string, args: Record<string, unknown>): Promise<ToolResultPayload> {

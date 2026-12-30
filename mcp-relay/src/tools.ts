@@ -3,7 +3,7 @@ export type JsonSchema = Record<string, unknown>;
 export interface ToolDefinition {
   name: string;
   description: string;
-  category: "system" | "ui" | "comms" | "productivity" | "files" | "media" | "shizuku" | "gmail";
+  category: "system" | "ui" | "comms" | "productivity" | "files" | "media" | "shizuku" | "gmail" | "drive";
   risky: boolean;
   inputSchema: JsonSchema;
 }
@@ -1346,6 +1346,240 @@ export const DEFAULT_TOOLS: ToolDefinition[] = [
         responseBodyPlainText: { type: "string" },
         restrictToContacts: { type: "boolean", default: false },
         restrictToDomain: { type: "boolean", default: false },
+      },
+    },
+  },
+
+  // ---- MULTI-ACCOUNT GOOGLE DRIVE API v3 (SERVER-SIDE, v1.5.0) ----
+  {
+    name: "drive_about",
+    description: "Get Google Drive user info and storage quota (used, limit, trash bytes).",
+    category: "drive",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { account: { type: "string" } },
+    },
+  },
+  {
+    name: "drive_search",
+    description: "Search or list Google Drive files/folders using Drive query syntax, folderId, or mimeType.",
+    category: "drive",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        q: { type: "string", description: "Optional Drive query (e.g. \"name contains 'invoice'\")." },
+        folderId: { type: "string" },
+        mimeType: { type: "string" },
+        includeTrashed: { type: "boolean", default: false },
+        pageSize: { type: "number", minimum: 1, maximum: 100, default: 30 },
+        pageToken: { type: "string" },
+        orderBy: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "drive_file_get",
+    description: "Get full metadata for a Google Drive file or folder.",
+    category: "drive",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        fileId: { type: "string" },
+      },
+      required: ["fileId"],
+    },
+  },
+  {
+    name: "drive_read_text",
+    description: "Read a text file or auto-export Google Docs/Sheets/Slides to text/CSV.",
+    category: "drive",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        fileId: { type: "string" },
+        exportMimeType: { type: "string" },
+        maxBytes: { type: "number", minimum: 1024, maximum: 5242880, default: 524288 },
+      },
+      required: ["fileId"],
+    },
+  },
+  {
+    name: "drive_download",
+    description: "Download a Google Drive binary file as base64 (up to 10 MB).",
+    category: "drive",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        fileId: { type: "string" },
+        maxBytes: { type: "number", minimum: 1024, maximum: 10485760, default: 5242880 },
+      },
+      required: ["fileId"],
+    },
+  },
+  {
+    name: "drive_upload",
+    description: "Upload a new file (utf8 text or base64) to Google Drive root or a folder.",
+    category: "drive",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        name: { type: "string" },
+        content: { type: "string" },
+        encoding: { type: "string", enum: ["utf8", "base64"], default: "utf8" },
+        mimeType: { type: "string", default: "text/plain" },
+        parentId: { type: "string" },
+        description: { type: "string" },
+        convertToMimeType: { type: "string" },
+      },
+      required: ["name", "content"],
+    },
+  },
+  {
+    name: "drive_update",
+    description: "Rename, move (addParents/removeParents), star, trash/untrash, or update description of a Drive file.",
+    category: "drive",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        fileId: { type: "string" },
+        name: { type: "string" },
+        description: { type: "string" },
+        starred: { type: "boolean" },
+        trashed: { type: "boolean" },
+        addParents: { type: "string" },
+        removeParents: { type: "string" },
+      },
+      required: ["fileId"],
+    },
+  },
+  {
+    name: "drive_mkdir",
+    description: "Create a new folder in Google Drive.",
+    category: "drive",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        name: { type: "string" },
+        parentId: { type: "string" },
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "drive_copy",
+    description: "Duplicate a Google Drive file (optionally rename or move to parentId).",
+    category: "drive",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        fileId: { type: "string" },
+        name: { type: "string" },
+        parentId: { type: "string" },
+      },
+      required: ["fileId"],
+    },
+  },
+  {
+    name: "drive_trash",
+    description: "Move Drive file(s) to Trash, restore (restore=true), or permanently delete (permanent=true). Defaults to dryRun=true.",
+    category: "drive",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        fileIds: { type: "array", items: { type: "string" } },
+        restore: { type: "boolean", default: false },
+        permanent: { type: "boolean", default: false },
+        dryRun: { type: "boolean", default: true },
+      },
+      required: ["fileIds"],
+    },
+  },
+  {
+    name: "drive_share",
+    description: "Share a Drive file/folder with an email or anyone-with-link.",
+    category: "drive",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        fileId: { type: "string" },
+        type: { type: "string", enum: ["user", "group", "domain", "anyone"] },
+        role: { type: "string", enum: ["reader", "commenter", "writer"], default: "reader" },
+        emailAddress: { type: "string" },
+        sendNotificationEmail: { type: "boolean", default: false },
+      },
+      required: ["fileId"],
+    },
+  },
+  {
+    name: "drive_permissions_list",
+    description: "List sharing permissions on a Google Drive file/folder.",
+    category: "drive",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        fileId: { type: "string" },
+      },
+      required: ["fileId"],
+    },
+  },
+  {
+    name: "drive_permission_delete",
+    description: "Revoke a sharing permission from a Google Drive file/folder.",
+    category: "drive",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        fileId: { type: "string" },
+        permissionId: { type: "string" },
+      },
+      required: ["fileId", "permissionId"],
+    },
+  },
+  {
+    name: "drive_shared_drives",
+    description: "List Shared Drives (Team Drives).",
+    category: "drive",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { account: { type: "string" } },
+    },
+  },
+  {
+    name: "drive_empty_trash",
+    description: "Preview or permanently empty Google Drive Trash (defaults to dryRun=true).",
+    category: "drive",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        dryRun: { type: "boolean", default: true },
       },
     },
   },

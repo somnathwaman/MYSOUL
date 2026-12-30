@@ -1,6 +1,6 @@
 {
   "name": "mysoul-mcp-relay",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "MYSOUL Oracle VPS Relay — Streamable HTTP MCP server, REST API, WebSocket phone bridge, and live Web Dashboard.",
   "type": "module",
   "scripts": {

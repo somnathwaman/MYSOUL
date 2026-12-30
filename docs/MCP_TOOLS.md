@@ -1,4 +1,4 @@
-# MYSOUL MCP Tool Reference (97 Tools)
+# MYSOUL MCP Tool Reference (112 Tools)
 
 All tools are exposed over both:
 * **MCP Streamable HTTP:** `POST /mcp`
@@ -103,3 +103,18 @@ All tools are exposed over both:
 | gmail | `gmail_filters_list` | | List auto-routing Gmail filters |
 | gmail | `gmail_filter_create` | | Create Gmail filter rule (auto-label, archive, mark read, star, forward) |
 | gmail | `gmail_vacation_set` | | Get or update Out-of-Office vacation auto-responder |
+| drive | `drive_about` | | Google Drive user info & storage quota |
+| drive | `drive_search` | | Search/list Drive files & folders (`q`, `folderId`, `mimeType`, pagination) |
+| drive | `drive_file_get` | | Full metadata for a Drive file/folder |
+| drive | `drive_read_text` | | Read text file or auto-export Google Docs/Sheets/Slides to text/CSV |
+| drive | `drive_download` | | Download binary Drive file as base64 (up to 10 MB) |
+| drive | `drive_upload` | | Upload text or base64 file into Drive root or folder |
+| drive | `drive_update` | | Rename, move, star, trash/untrash, or update description |
+| drive | `drive_mkdir` | | Create a folder in Google Drive |
+| drive | `drive_copy` | | Duplicate a file (optionally rename/move) |
+| drive | `drive_trash` | ✓ | Trash, restore, or permanently delete (`dryRun: true` default) |
+| drive | `drive_share` | ✓ | Share file/folder with email or anyone-with-link |
+| drive | `drive_permissions_list` | | List sharing permissions on a file/folder |
+| drive | `drive_permission_delete` | ✓ | Revoke sharing permission |
+| drive | `drive_shared_drives` | | List Shared Drives (Team Drives) |
+| drive | `drive_empty_trash` | ✓ | Preview or empty Drive Trash (`dryRun: true` default) |
