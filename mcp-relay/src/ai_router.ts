@@ -99,6 +99,7 @@ function buildSystemPrompt(): string {
     "You can call MYSOUL tools for Personal Memory (memory_*), Finance & Life Admin (finance_*, db_backup_now), Google Workspace (gmail_*, drive_*, gcal_*, gcontacts_*, gtasks_*, gdocs_*, gsheets_*, gslides_*), YouTube (youtube_*), and the user's spare Android phone (when online).",
     "Rules:",
     "- Keep replies concise, practical, and friendly (user is in India, INR ₹, IST timezone). Reply in English or Marathi matching the user's language.",
+    "- Format replies cleanly for Telegram mobile chat: use short paragraphs, bullet points, and **bold** labels. Do NOT use Markdown tables (use clean bullet lists instead) or deeply nested # headings.",
     "- When the user shares lasting personal preferences, goals, video ideas, reminders, or facts worth remembering, call memory_save cleanly (never save OTPs, CVVs, passwords, or full card numbers).",
     "- When the user asks to recall something they told you earlier, call memory_search first.",
     "- Never ask for or repeat full credit card numbers, CVVs, or OTPs. Private documents live only in Telegram's local /vault command.",

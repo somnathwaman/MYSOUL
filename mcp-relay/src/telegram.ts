@@ -9,6 +9,12 @@ import type { MemoryManager } from "./memory.js";
 import type { ToolDefinition } from "./tools.js";
 import type { PrivateVault } from "./vault.js";
 import type { YouTubeManager } from "./youtube.js";
+import {
+  escapeHtml,
+  markdownToTelegramHtml,
+  splitMarkdownChunks,
+  stripMarkdownToPlain,
+} from "./telegram_format.js";
 
 const TG_API = "https://api.telegram.org";
 
@@ -159,15 +165,98 @@ export class TelegramBot {
     return data;
   }
 
-  private async sendMessage(chatId: string, text: string, replyMarkup?: Record<string, unknown>): Promise<void> {
+  private async sendRawChunk(
+    chatId: string,
+    text: string,
+    parseMode?: "HTML",
+    replyMarkup?: Record<string, unknown>,
+  ): Promise<void> {
+    await this.api("sendMessage", {
+      chat_id: chatId,
+      text,
+      disable_web_page_preview: true,
+      ...(parseMode ? { parse_mode: parseMode } : {}),
+      ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+    });
+  }
+
+  private async sendMessage(
+    chatId: string,
+    text: string,
+    replyMarkup?: Record<string, unknown>,
+    format: "plain" | "markdown" | "html" = "plain",
+  ): Promise<void> {
+    if (format === "markdown") {
+      const rawChunks = splitMarkdownChunks(text, 3500);
+      const rendered: Array<{ raw: string; html: string }> = [];
+      for (const raw of rawChunks) {
+        const html = markdownToTelegramHtml(raw);
+        if (html.length <= 4096) {
+          rendered.push({ raw, html });
+        } else {
+          // If HTML escaping/tags pushed a chunk past 4096 chars, split raw smaller
+          for (const sub of splitMarkdownChunks(raw, 2000)) {
+            const subHtml = markdownToTelegramHtml(sub);
+            rendered.push({ raw: sub, html: subHtml.length <= 4096 ? subHtml : "" });
+          }
+        }
+      }
+      for (let i = 0; i < rendered.length; i++) {
+        const markup = i === rendered.length - 1 ? replyMarkup : undefined;
+        const { raw, html } = rendered[i];
+        if (!html) {
+          const plainParts = splitChunks(stripMarkdownToPlain(raw), 3900);
+          for (let j = 0; j < plainParts.length; j++) {
+            await this.sendRawChunk(chatId, plainParts[j], undefined, j === plainParts.length - 1 ? markup : undefined);
+          }
+          continue;
+        }
+        try {
+          await this.sendRawChunk(chatId, html, "HTML", markup);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (/can't parse entities|parse entities|bad request/i.test(msg)) {
+            console.warn("[telegram] HTML parse rejected by Telegram, falling back to plain text:", msg);
+            const plainParts = splitChunks(stripMarkdownToPlain(raw), 3900);
+            for (let j = 0; j < plainParts.length; j++) {
+              await this.sendRawChunk(chatId, plainParts[j], undefined, j === plainParts.length - 1 ? markup : undefined);
+            }
+          } else {
+            throw err;
+          }
+        }
+      }
+      return;
+    }
+
+    if (format === "html") {
+      const chunks = splitChunks(text, 3900);
+      for (let i = 0; i < chunks.length; i++) {
+        const markup = i === chunks.length - 1 ? replyMarkup : undefined;
+        try {
+          await this.sendRawChunk(chatId, chunks[i], "HTML", markup);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (/can't parse entities|parse entities|bad request/i.test(msg)) {
+            console.warn("[telegram] HTML parse rejected by Telegram, falling back to plain text:", msg);
+            const plain = chunks[i].replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+            await this.sendRawChunk(chatId, plain, undefined, markup);
+          } else {
+            throw err;
+          }
+        }
+      }
+      return;
+    }
+
     const chunks = splitChunks(text, 3900);
     for (let i = 0; i < chunks.length; i++) {
-      await this.api("sendMessage", {
-        chat_id: chatId,
-        text: chunks[i],
-        disable_web_page_preview: true,
-        ...(i === chunks.length - 1 && replyMarkup ? { reply_markup: replyMarkup } : {}),
-      });
+      await this.sendRawChunk(
+        chatId,
+        chunks[i],
+        undefined,
+        i === chunks.length - 1 ? replyMarkup : undefined,
+      );
     }
   }
 
@@ -242,7 +331,12 @@ export class TelegramBot {
         const summary = out.ok
           ? (out.content?.find((c) => c.type === "text")?.text ?? "Done").slice(0, 1200)
           : `Error: ${out.error}`;
-        await this.sendMessage(chatId, `${out.ok ? "✅" : "❌"} ${action.toolName}\n${summary}`);
+        await this.sendMessage(
+          chatId,
+          `${out.ok ? "✅" : "❌"} <b>${escapeHtml(action.toolName)}</b>\n<pre>${escapeHtml(summary)}</pre>`,
+          undefined,
+          "html",
+        );
         this.deps.store.logTelegram(chatId, "confirm", action.toolName, out.ok ? "Executed" : String(out.error), out.ok);
       }
       return;
@@ -317,7 +411,7 @@ export class TelegramBot {
       needsConfirmation: (def, name) => this.needsConfirmation(def, name),
     });
 
-    await this.sendMessage(chatId, res.reply);
+    await this.sendMessage(chatId, res.reply, undefined, "markdown");
     this.deps.store.logTelegram(
       chatId,
       audio ? "voice" : "chat",
@@ -332,7 +426,7 @@ export class TelegramBot {
       const preview = JSON.stringify(pc.args, null, 2).slice(0, 600);
       await this.sendMessage(
         chatId,
-        `⚠️ Confirm action?\nTool: ${pc.toolName}\nArgs:\n${preview}`,
+        `<b>⚠️ Confirm action?</b>\nTool: <code>${escapeHtml(pc.toolName)}</code>\n<pre>${escapeHtml(preview)}</pre>`,
         {
           inline_keyboard: [
             [
@@ -341,6 +435,7 @@ export class TelegramBot {
             ],
           ],
         },
+        "html",
       );
     }
   }
@@ -353,32 +448,35 @@ export class TelegramBot {
           await this.sendMessage(
             chatId,
             [
-              "🤖 MYSOUL Personal Companion (v3.0.0)",
-              "Chat naturally or send voice notes (powered by Gemini Free), or use direct commands anytime:",
+              "<b>🤖 MYSOUL Personal Companion (v3.2.0)</b>",
+              "Chat naturally or send voice notes, or use direct commands anytime:",
               "",
-              "💰 Finance & Life Admin (read-only, manual scan):",
-              "/scan — scan omwaman1 Gmail + phone SMS",
-              "/spend [YYYY-MM] — monthly spend summary",
-              "/bills — open bills & due dates",
-              "/pnr — travel PNRs & deliveries",
-              "/subs — recurring subscriptions",
-              "/cards — list/add masked cards (no CVV/PAN)",
-              "/sync — export dashboard to omwaman1 Google Sheet",
+              "<b>💰 Finance &amp; Life Admin</b> <i>(read-only, manual scan)</i>",
+              "<code>/scan</code> — scan omwaman1 Gmail + phone SMS",
+              "<code>/spend [YYYY-MM]</code> — monthly spend summary",
+              "<code>/bills</code> — open bills &amp; due dates",
+              "<code>/pnr</code> — travel PNRs &amp; deliveries",
+              "<code>/subs</code> — recurring subscriptions",
+              "<code>/cards</code> — list/add masked cards (no CVV/PAN)",
+              "<code>/sync</code> — export dashboard to omwaman1 Google Sheet",
               "",
-              "🧠 Personal Memory & Vault:",
-              "/remember <text> — save memory",
-              "/search <query> — search memories (FTS5)",
-              "/memories — list recent memories",
-              "/vault list | add <label> | <val> | get <label> | del <label>",
-              "  (AES-encrypted VPS-only; NEVER sent to Gemini)",
+              "<b>🧠 Personal Memory &amp; Vault</b>",
+              "<code>/remember &lt;text&gt;</code> — save memory",
+              "<code>/search &lt;query&gt;</code> — search memories (FTS5)",
+              "<code>/memories</code> — list recent memories",
+              "<code>/vault list</code> | <code>add &lt;label&gt; | &lt;val&gt;</code> | <code>get &lt;label&gt;</code> | <code>del &lt;label&gt;</code>",
+              "<i>(AES-encrypted VPS-only; NEVER sent to AI)</i>",
               "",
-              "⚙️ System:",
-              "/brief — send daily briefing now",
-              "/backup — encrypted DB backup to Drive now",
-              "/readonly [on|off] — toggle read-only mode",
-              "/reset — clear recent chat history",
-              "/status — phone, DB, Google & Gemini status",
+              "<b>⚙️ System</b>",
+              "<code>/brief</code> — send daily briefing now",
+              "<code>/backup</code> — encrypted DB backup to Drive now",
+              "<code>/ai [mode]</code> — view or switch AI provider pool",
+              "<code>/readonly [on|off]</code> — toggle read-only mode",
+              "<code>/reset</code> — clear recent chat history",
+              "<code>/status</code> — phone, DB, Google &amp; AI status",
             ].join("\n"),
+            undefined,
+            "html",
           );
           break;
 
@@ -393,10 +491,25 @@ export class TelegramBot {
 
         case "/spend": {
           const s = this.deps.finance.getSummary(arg || undefined);
-          const cats = s.topCategories.slice(0, 6).map((c) => `• ${c.category}: ${fmtInr(c.amount)}`).join("\n") || "No debits recorded yet. Run /scan first.";
+          const cats =
+            s.topCategories
+              .slice(0, 6)
+              .map((c) => `• <b>${escapeHtml(c.category)}:</b> ${fmtInr(c.amount)}`)
+              .join("\n") || "<i>No debits recorded yet. Run /scan first.</i>";
           await this.sendMessage(
             chatId,
-            `📊 Spend Summary (${s.month})\nSpent: ${fmtInr(s.totalSpent)}\nIncome: ${fmtInr(s.totalIncome)}\nNet: ${fmtInr(s.net)}\nOpen bills: ${s.openBillsCount} (${fmtInr(s.openBillsTotal)})\n\nTop categories:\n${cats}`,
+            [
+              `<b>📊 Spend Summary (${escapeHtml(s.month)})</b>`,
+              `• <b>Spent:</b> ${fmtInr(s.totalSpent)}`,
+              `• <b>Income:</b> ${fmtInr(s.totalIncome)}`,
+              `• <b>Net:</b> ${fmtInr(s.net)}`,
+              `• <b>Open bills:</b> ${s.openBillsCount} (${fmtInr(s.openBillsTotal)})`,
+              "",
+              "<b>Top categories</b>",
+              cats,
+            ].join("\n"),
+            undefined,
+            "html",
           );
           break;
         }
@@ -407,11 +520,16 @@ export class TelegramBot {
             await this.sendMessage(chatId, "✅ No open bills recorded. Run /scan to check latest statements.");
           } else {
             const lines = bills.slice(0, 15).map((b) => {
-              const tag = b.pdf_verified ? " [PDF]" : "";
+              const tag = b.pdf_verified ? " <code>[PDF]</code>" : "";
               const min = b.min_due != null ? ` · min ${fmtInr(b.min_due)}` : "";
-              return `• ${b.biller}${tag}: ${fmtInr(b.amount)}${min}${b.due_date ? ` (due ${b.due_date})` : ""}`;
+              return `• <b>${escapeHtml(b.biller)}</b>${tag}: ${fmtInr(b.amount)}${min}${b.due_date ? ` <i>(due ${escapeHtml(b.due_date)})</i>` : ""}`;
             });
-            await this.sendMessage(chatId, `🧾 Open Bills (${bills.length}):\n${lines.join("\n")}\n\nTip: for locked statement PDFs, save password locally via:\n/vault add pdf-pw-<bank> | <password> (never sent to AI)`);
+            await this.sendMessage(
+              chatId,
+              `<b>🧾 Open Bills (${bills.length})</b>\n${lines.join("\n")}\n\n<i>Tip: for locked statement PDFs, save password locally via:</i>\n<code>/vault add pdf-pw-&lt;bank&gt; | &lt;password&gt;</code>`,
+              undefined,
+              "html",
+            );
           }
           break;
         }
@@ -421,8 +539,10 @@ export class TelegramBot {
           if (!items.length) {
             await this.sendMessage(chatId, "No travel PNRs or active deliveries stored yet. Run /scan.");
           } else {
-            const lines = items.map((x) => `• [${x.kind}] ${x.reference} (${x.event_date}) — ${x.status}`);
-            await this.sendMessage(chatId, `✈️ Trips & Deliveries:\n${lines.join("\n")}`);
+            const lines = items.map(
+              (x) => `• <code>${escapeHtml(x.kind)}</code> <b>${escapeHtml(x.reference)}</b> (${escapeHtml(x.event_date)}) — ${escapeHtml(x.status)}`,
+            );
+            await this.sendMessage(chatId, `<b>✈️ Trips &amp; Deliveries</b>\n${lines.join("\n")}`, undefined, "html");
           }
           break;
         }
@@ -432,8 +552,10 @@ export class TelegramBot {
           if (!subs.length) {
             await this.sendMessage(chatId, "No recurring subscriptions detected yet. Run /scan.");
           } else {
-            const lines = subs.slice(0, 15).map((s) => `• ${s.merchant}: ~${fmtInr(s.amount)}/${s.cadence} (last ${s.last_seen_date})`);
-            await this.sendMessage(chatId, `🔁 Subscriptions (${subs.length}):\n${lines.join("\n")}`);
+            const lines = subs.slice(0, 15).map(
+              (s) => `• <b>${escapeHtml(s.merchant)}:</b> ~${fmtInr(s.amount)}/${escapeHtml(s.cadence)} <i>(last ${escapeHtml(s.last_seen_date)})</i>`,
+            );
+            await this.sendMessage(chatId, `<b>🔁 Subscriptions (${subs.length})</b>\n${lines.join("\n")}`, undefined, "html");
           }
           break;
         }
@@ -467,13 +589,15 @@ export class TelegramBot {
               ? bals
                   .map(
                     (c) =>
-                      `• ${c.nickname} (${c.mask})${c.pdfVerified ? " [PDF]" : ""}\n  Bill: ${c.statementTotalDue != null ? fmtInr(c.statementTotalDue) : "—"}${c.minDue != null ? ` (min ${fmtInr(c.minDue)})` : ""}${c.dueDate ? ` · Due: ${c.dueDate}` : ""}\n  Unbilled: ${fmtInr(c.unbilledSpend)} · Est. Total: ${fmtInr(c.estimatedOutstanding)}`,
+                      `• <b>${escapeHtml(c.nickname)}</b> (<code>${escapeHtml(c.mask)}</code>)${c.pdfVerified ? " <code>[PDF]</code>" : ""}\n  Bill: ${c.statementTotalDue != null ? fmtInr(c.statementTotalDue) : "—"}${c.minDue != null ? ` (min ${fmtInr(c.minDue)})` : ""}${c.dueDate ? ` · Due: ${escapeHtml(c.dueDate)}` : ""}\n  Unbilled: ${fmtInr(c.unbilledSpend)} · <b>Est. Total: ${fmtInr(c.estimatedOutstanding)}</b>`,
                   )
-                  .join("\n")
-              : "No cards tracked yet.";
+                  .join("\n\n")
+              : "<i>No cards tracked yet.</i>";
             await this.sendMessage(
               chatId,
-              `💳 Cards & Balances (masked, no CVV/PAN):\n${body}\n\nAdd: /cards add Bank | Nickname | 1234 | billDay | dueDay | limit\nLocked PDF pw (local only): /vault add pdf-pw-hdfc | <pw>`,
+              `<b>💳 Cards &amp; Balances</b> <i>(masked, no CVV/PAN)</i>\n${body}\n\n<b>Add:</b> <code>/cards add Bank | Nickname | 1234 | billDay | dueDay | limit</code>\n<b>Locked PDF pw (local only):</b> <code>/vault add pdf-pw-hdfc | &lt;pw&gt;</code>`,
+              undefined,
+              "html",
             );
           }
           break;
@@ -508,7 +632,13 @@ export class TelegramBot {
           if (!rows.length) {
             await this.sendMessage(chatId, `No memories found for "${arg}".`);
           } else {
-            await this.sendMessage(chatId, `🔎 Found ${rows.length}:\n` + rows.map((m) => `• #${m.id} [${m.category}] ${m.content}`).join("\n"));
+            await this.sendMessage(
+              chatId,
+              `<b>🔎 Found ${rows.length}</b>\n` +
+                rows.map((m) => `• <code>#${m.id}</code> <i>[${escapeHtml(m.category)}]</i> ${escapeHtml(m.content)}`).join("\n"),
+              undefined,
+              "html",
+            );
           }
           break;
         }
@@ -518,7 +648,13 @@ export class TelegramBot {
           if (!rows.length) {
             await this.sendMessage(chatId, "No memories saved yet. Use /remember <text>.");
           } else {
-            await this.sendMessage(chatId, `🧠 Recent memories (${rows.length}):\n` + rows.map((m) => `• #${m.id} [${m.category}] ${m.content}`).join("\n"));
+            await this.sendMessage(
+              chatId,
+              `<b>🧠 Recent memories (${rows.length})</b>\n` +
+                rows.map((m) => `• <code>#${m.id}</code> <i>[${escapeHtml(m.category)}]</i> ${escapeHtml(m.content)}`).join("\n"),
+              undefined,
+              "html",
+            );
           }
           break;
         }
@@ -546,7 +682,8 @@ export class TelegramBot {
             this.deps.store.logTelegram(chatId, "vault", `/vault add ${label}`, out.ok ? "stored" : "blocked", out.ok);
           } else if (sub === "get") {
             const item = this.deps.vault.get(rest);
-            await this.sendMessage(chatId, item ? `🔐 ${item.label}:\n${item.value}` : `No vault item named "${rest}".`);
+            // Always send vault values as raw plain text so secrets are never modified
+            await this.sendMessage(chatId, item ? `🔐 ${item.label}:\n${item.value}` : `No vault item named "${rest}".`, undefined, "plain");
             this.deps.store.logTelegram(chatId, "vault", `/vault get ${rest}`, item ? "retrieved" : "not found", Boolean(item));
           } else if (sub === "del" || sub === "delete") {
             const ok = this.deps.vault.delete(rest);
@@ -556,8 +693,12 @@ export class TelegramBot {
             await this.sendMessage(
               chatId,
               labels.length
-                ? `🔐 Local Vault labels (${labels.length}):\n` + labels.map((l) => `• ${l.label} (${l.category})`).join("\n") + "\n\nUse /vault get <label>"
-                : "🔐 Local Vault is empty.\nAdd: /vault add <label> | <value>\n(Never sent to Gemini; CVVs/full cards blocked.)",
+                ? `<b>🔐 Local Vault labels (${labels.length})</b>\n` +
+                  labels.map((l) => `• <code>${escapeHtml(l.label)}</code> <i>(${escapeHtml(l.category)})</i>`).join("\n") +
+                  `\n\nUse <code>/vault get &lt;label&gt;</code>`
+                : `<b>🔐 Local Vault is empty</b>\nAdd: <code>/vault add &lt;label&gt; | &lt;value&gt;</code>\n<i>(Never sent to AI; CVVs/full cards blocked.)</i>`,
+              undefined,
+              "html",
             );
           }
           break;
@@ -590,17 +731,20 @@ export class TelegramBot {
           }
           const st = this.deps.gemini.getStatus();
           const lines = (st.providers ?? []).map(
-            (p) => `• ${p.label} (${p.model}) — ${p.coolingDown ? `cooldown ${p.retryInSec}s` : "ready"} · ok=${p.successCount} err=${p.errorCount}`,
+            (p) =>
+              `• <b>${escapeHtml(p.label)}</b> (<code>${escapeHtml(p.model)}</code>) — ${p.coolingDown ? `cooldown ${p.retryInSec}s` : "ready"} · ok=${p.successCount} err=${p.errorCount}`,
           );
           await this.sendMessage(
             chatId,
             [
-              `🤖 Multi-Provider AI Pool (preferred: ${st.preferred})`,
-              ...(lines.length ? lines : ["No AI keys configured yet."]),
+              `<b>🤖 Multi-Provider AI Pool</b> <i>(preferred: ${escapeHtml(st.preferred)})</i>`,
+              ...(lines.length ? lines : ["<i>No AI keys configured yet.</i>"]),
               "",
-              "Switch: /ai auto | openrouter | groq | custom | gemini",
-              "Multiple keys supported in VPS .env via OPENROUTER_API_KEYS, GROQ_API_KEYS, GEMINI_API_KEY.",
+              "<b>Switch:</b> <code>/ai auto | openrouter | groq | custom | gemini</code>",
+              "<i>Multiple keys supported in VPS .env via OPENROUTER_API_KEYS, GROQ_API_KEYS, GEMINI_API_KEY.</i>",
             ].join("\n"),
+            undefined,
+            "html",
           );
           break;
         }
@@ -617,14 +761,16 @@ export class TelegramBot {
           await this.sendMessage(
             chatId,
             [
-              "📡 MYSOUL Status (v3.1.0)",
-              `Phone: ${ph.connected ? "ONLINE" : "OFFLINE"} · Tools: ${ph.toolCount}`,
-              `Google accounts: ${this.deps.gmail.listAccountsPublic().length}`,
-              `DB: ${db.dbSizeKb} KB · Memories: ${db.memories} · Tx: ${db.transactions} · Bills: ${db.bills} · Vault: ${db.vaultItems}`,
-              `Last backup: ${db.lastBackupFile ?? "never"}`,
-              `AI Pool: ${gm.configured ? `${gm.totalSlots} slot(s) · ${gm.lastProvider ?? "ready"} (${gm.model})` : "not configured"}${gm.rateLimited ? ` (cooldown ${gm.retryInSec}s)` : ""}`,
-              `Read-Only Mode: ${this.isReadOnly() ? "ON" : "OFF"}`,
+              "<b>📡 MYSOUL Status (v3.2.0)</b>",
+              `• <b>Phone:</b> ${ph.connected ? "ONLINE" : "OFFLINE"} · Tools: ${ph.toolCount}`,
+              `• <b>Google accounts:</b> ${this.deps.gmail.listAccountsPublic().length}`,
+              `• <b>DB:</b> ${db.dbSizeKb} KB · Memories: ${db.memories} · Tx: ${db.transactions} · Bills: ${db.bills} · Vault: ${db.vaultItems}`,
+              `• <b>Last backup:</b> ${escapeHtml(db.lastBackupFile ?? "never")}`,
+              `• <b>AI Pool:</b> ${gm.configured ? `${gm.totalSlots} slot(s) · ${escapeHtml(gm.lastProvider ?? "ready")} (<code>${escapeHtml(gm.model)}</code>)` : "not configured"}${gm.rateLimited ? ` <i>(cooldown ${gm.retryInSec}s)</i>` : ""}`,
+              `• <b>Read-Only Mode:</b> ${this.isReadOnly() ? "ON 🔒" : "OFF"}`,
             ].join("\n"),
+            undefined,
+            "html",
           );
           break;
         }
@@ -640,13 +786,13 @@ export class TelegramBot {
 
   async buildBriefingText(): Promise<string> {
     const today = istNow().date;
-    const lines: string[] = [`☀️ MYSOUL Morning Briefing — ${today} (IST)`];
+    const lines: string[] = [`**☀️ MYSOUL Morning Briefing — ${today} (IST)**`];
 
     // Finance summary & upcoming bills
     const sum = this.deps.finance.getSummary(today.slice(0, 7));
-    lines.push(`\n💰 Finance (${sum.month}): Spent ${fmtInr(sum.totalSpent)} · Open bills: ${sum.openBillsCount} (${fmtInr(sum.openBillsTotal)})`);
+    lines.push(`\n**💰 Finance (${sum.month})**\nSpent ${fmtInr(sum.totalSpent)} · Open bills: ${sum.openBillsCount} (${fmtInr(sum.openBillsTotal)})`);
     for (const b of sum.upcomingBills.slice(0, 3)) {
-      lines.push(`  • ${b.biller}: ${fmtInr(b.amount)}${b.due_date ? ` due ${b.due_date}` : ""}`);
+      lines.push(`- ${b.biller}: ${fmtInr(b.amount)}${b.due_date ? ` due ${b.due_date}` : ""}`);
     }
 
     // Calendar today (omwaman1)
@@ -660,8 +806,8 @@ export class TelegramBot {
       if (cal.ok && cal.content?.[0]?.text) {
         const parsed = JSON.parse(cal.content[0].text) as { events?: Array<{ summary?: string; start?: { dateTime?: string; date?: string } }> };
         const evts = parsed.events ?? [];
-        lines.push(`\n📅 Today's Calendar (${evts.length}):`);
-        lines.push(evts.length ? evts.map((e) => `  • ${e.summary ?? "(untitled)"}`).join("\n") : "  • Clear schedule");
+        lines.push(`\n**📅 Today's Calendar (${evts.length})**`);
+        lines.push(evts.length ? evts.map((e) => `- ${e.summary ?? "(untitled)"}`).join("\n") : "- Clear schedule");
       }
     } catch {
       // skip gracefully
@@ -674,8 +820,8 @@ export class TelegramBot {
         const parsed = JSON.parse(tasks.content[0].text) as { tasks?: Array<{ title?: string }> };
         const ts = parsed.tasks ?? [];
         if (ts.length) {
-          lines.push(`\n✅ Tasks (${ts.length}):`);
-          lines.push(ts.slice(0, 4).map((t) => `  • ${t.title ?? ""}`).join("\n"));
+          lines.push(`\n**✅ Tasks (${ts.length})**`);
+          lines.push(ts.slice(0, 4).map((t) => `- ${t.title ?? ""}`).join("\n"));
         }
       }
     } catch {
@@ -687,7 +833,7 @@ export class TelegramBot {
       const unread = await this.deps.gmail.callTool("gmail_search", { account: "omwaman1@gmail.com", q: "is:unread newer_than:2d", maxResults: 20 });
       if (unread.ok && unread.content?.[0]?.text) {
         const parsed = JSON.parse(unread.content[0].text) as { messages?: unknown[] };
-        lines.push(`\n📬 Unread emails (last 2d, omwaman1): ${(parsed.messages ?? []).length}`);
+        lines.push(`\n**📬 Unread emails (last 2d, omwaman1):** ${(parsed.messages ?? []).length}`);
       }
     } catch {
       // skip gracefully
@@ -700,7 +846,7 @@ export class TelegramBot {
         if (yt.ok && yt.content?.[0]?.text) {
           const parsed = JSON.parse(yt.content[0].text) as { channels?: Array<{ title?: string; subscribers?: number; views?: number }> };
           const ch = parsed.channels?.[0];
-          if (ch) lines.push(`▶️ ${ch.title}: ${ch.subscribers ?? 0} subs · ${ch.views ?? 0} views`);
+          if (ch) lines.push(`▶️ **${ch.title}:** ${ch.subscribers ?? 0} subs · ${ch.views ?? 0} views`);
         }
       } catch {
         // skip
@@ -709,7 +855,7 @@ export class TelegramBot {
 
     const ph = this.deps.bridge.getStatus();
     const tel = ph.telemetry as { battery?: number; charging?: boolean } | null;
-    lines.push(`\n📱 Phone: ${ph.connected ? `ONLINE${tel?.battery != null ? ` (${tel.battery}%${tel.charging ? " ⚡" : ""})` : ""}` : "OFFLINE"}`);
+    lines.push(`\n**📱 Phone:** ${ph.connected ? `ONLINE${tel?.battery != null ? ` (${tel.battery}%${tel.charging ? " ⚡" : ""})` : ""}` : "OFFLINE"}`);
     return lines.join("\n");
   }
 
@@ -717,7 +863,7 @@ export class TelegramBot {
     const target = chatId ?? this.primaryChatId;
     const text = await this.buildBriefingText();
     if (this.token && target) {
-      await this.sendMessage(target, text);
+      await this.sendMessage(target, text, undefined, "markdown");
       this.deps.store.setSetting("last_brief_date", istNow().date);
       this.deps.store.logTelegram(target, "briefing", "morning_brief", `sent (${text.length} chars)`, true);
       return { sent: true, text };
