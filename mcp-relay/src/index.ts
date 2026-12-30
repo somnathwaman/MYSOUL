@@ -19,6 +19,7 @@ import { FinanceManager } from "./finance.js";
 import { AiRouter } from "./ai_router.js";
 import { TelegramBot } from "./telegram.js";
 import { LoginRateLimiter, McpOAuthServer, getClientIp } from "./mcp_oauth.js";
+import { CheqManager } from "./cheq.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const API_KEY = (process.env.API_KEY ?? "").trim();
@@ -38,6 +39,7 @@ const drive = new DriveManager(gmail);
 const gsvc = new GoogleServicesManager(gmail);
 const yt = new YouTubeManager(gmail);
 const db = new MySoulDB({ apiKey: API_KEY });
+const cheq = new CheqManager(db);
 const vault = new PrivateVault(db);
 const memory = new MemoryManager(db);
 const finance = new FinanceManager(db, gmail, bridge, vault);
@@ -143,6 +145,7 @@ async function dispatchTool(
     gsvc.isGoogleServiceTool(name) ||
     memory.isMemoryTool(name) ||
     finance.isFinanceTool(name) ||
+    cheq.isCheqTool(name) ||
     name === "telegram_send_briefing";
 
   if (isServerTool) {
@@ -155,6 +158,8 @@ async function dispatchTool(
       } catch (err) {
         result = { ok: false, error: err instanceof Error ? err.message : String(err), durationMs: Date.now() - started };
       }
+    } else if (cheq.isCheqTool(name)) {
+      result = await cheq.callTool(name, args);
     } else if (memory.isMemoryTool(name)) {
       result = await memory.callTool(name, args);
     } else if (finance.isFinanceTool(name)) {
@@ -356,6 +361,47 @@ app.post("/oauth/mcp/register", (req, res) => mcpOAuth.handleRegister(req, res))
 app.get("/oauth/mcp/authorize", (req, res) => mcpOAuth.handleAuthorizeGet(req, res));
 app.post("/oauth/mcp/authorize", (req, res) => mcpOAuth.handleAuthorizePost(req, res));
 app.post("/oauth/mcp/token", (req, res) => mcpOAuth.handleToken(req, res));
+
+// ---- CheQ MCP OAuth 2.1 CIMD Client (https://mcp.cheq.one/mcp) ----
+app.get("/oauth/cheq/client-metadata.json", (req, res) => {
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.json(cheq.getClientMetadata(mcpOAuth.getOrigin(req)));
+});
+app.get("/api/cheq/status", requireAuth, (_req, res) => {
+  res.json(cheq.getStatus());
+});
+app.get("/api/cheq/auth-url", requireAuth, (req, res) => {
+  try {
+    const url = cheq.createAuthUrl(mcpOAuth.getOrigin(req));
+    res.json({ ok: true, url });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+});
+app.get("/oauth/cheq/callback", async (req, res) => {
+  const oauthErr = typeof req.query.error === "string" ? req.query.error : "";
+  if (oauthErr) {
+    const desc = typeof req.query.error_description === "string" ? `: ${req.query.error_description}` : "";
+    res.redirect(`/dashboard?cheq_error=${encodeURIComponent(oauthErr + desc)}`);
+    return;
+  }
+  const code = typeof req.query.code === "string" ? req.query.code : "";
+  const state = typeof req.query.state === "string" ? req.query.state : "";
+  if (!code || !state) {
+    res.redirect("/dashboard?cheq_error=missing_code_or_state");
+    return;
+  }
+  const out = await cheq.handleCallback(code, state);
+  if (out.ok) {
+    res.redirect("/dashboard?cheq_connected=1");
+  } else {
+    res.redirect(`/dashboard?cheq_error=${encodeURIComponent(out.error)}`);
+  }
+});
+app.post("/api/cheq/disconnect", requireAuth, async (_req, res) => {
+  await cheq.disconnect();
+  res.json({ ok: true });
+});
 
 // ---- Multi-Account Gmail OAuth & Management ----
 app.get("/api/gmail/accounts", requireAuth, (_req, res) => {

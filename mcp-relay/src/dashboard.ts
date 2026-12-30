@@ -157,6 +157,19 @@ export function renderDashboardHtml(): string {
 
       <div class="card">
         <h2>
+          <span>CheQ Credit Card Bills (MCP)</span>
+          <span class="pill err" id="cheqPill">Not connected</span>
+        </h2>
+        <p class="muted" style="margin:0 0 10px">Connect your CheQ account via OAuth (mobile + OTP) for live BBPS bills, card balances &amp; rewards.</p>
+        <div id="cheqNotice" class="muted" style="margin-bottom:8px"></div>
+        <div class="row">
+          <button class="btn" id="connectCheqBtn">+ Connect CheQ</button>
+          <button class="btn danger hidden" id="disconnectCheqBtn">Disconnect</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>
           <span>Google Accounts (All Services)</span>
           <span class="pill" id="gmailPill">0 connected</span>
         </h2>
@@ -775,6 +788,45 @@ async function refreshMcpConnect() {
   } catch {}
 }
 
+async function refreshCheq() {
+  try {
+    const st = await api('/api/cheq/status');
+    const pill = $('cheqPill');
+    const disc = $('disconnectCheqBtn');
+    const btn = $('connectCheqBtn');
+    if (st.connected) {
+      pill.textContent = 'Connected';
+      pill.className = 'pill ok';
+      disc.classList.remove('hidden');
+      btn.textContent = 'Reconnect CheQ';
+    } else {
+      pill.textContent = 'Not connected';
+      pill.className = 'pill err';
+      disc.classList.add('hidden');
+      btn.textContent = '+ Connect CheQ';
+    }
+  } catch {}
+}
+
+$('connectCheqBtn').addEventListener('click', async () => {
+  try {
+    const out = await api('/api/cheq/auth-url');
+    if (out.ok && out.url) window.location.href = out.url;
+    else { $('cheqNotice').textContent = out.error || 'Failed to start CheQ login'; $('cheqNotice').style.color = 'var(--err)'; }
+  } catch (err) {
+    $('cheqNotice').textContent = String(err);
+    $('cheqNotice').style.color = 'var(--err)';
+  }
+});
+
+$('disconnectCheqBtn').addEventListener('click', async () => {
+  if (!confirm('Disconnect CheQ account?')) return;
+  await api('/api/cheq/disconnect', { method: 'POST' });
+  $('cheqNotice').textContent = 'CheQ disconnected.';
+  $('cheqNotice').style.color = '';
+  refreshCheq();
+});
+
 $('copyMcpUrlBtn').addEventListener('click', () => mcpConfigCache && copyText('MCP URL', mcpConfigCache.mcpUrl));
 $('copyMcpJsonBtn').addEventListener('click', () => mcpConfigCache && copyText('JSON config', mcpConfigCache.jsonConfig));
 $('copyMcpCliBtn').addEventListener('click', () => mcpConfigCache && copyText('CLI command', mcpConfigCache.cliCommand));
@@ -790,6 +842,14 @@ $('copyMcpDirectBtn').addEventListener('click', () => mcpConfigCache && copyText
     $('gmailNotice').textContent = 'Gmail OAuth error: ' + qs.get('gmail_error');
     $('gmailNotice').style.color = 'var(--err)';
     window.history.replaceState({}, '', '/dashboard');
+  } else if (qs.get('cheq_connected')) {
+    $('cheqNotice').textContent = 'CheQ connected! Ask Telegram about your credit card bills or CheQ chips.';
+    $('cheqNotice').style.color = 'var(--ok)';
+    window.history.replaceState({}, '', '/dashboard');
+  } else if (qs.get('cheq_error')) {
+    $('cheqNotice').textContent = 'CheQ OAuth error: ' + qs.get('cheq_error');
+    $('cheqNotice').style.color = 'var(--err)';
+    window.history.replaceState({}, '', '/dashboard');
   }
   try {
     await api('/api/status');
@@ -798,6 +858,7 @@ $('copyMcpDirectBtn').addEventListener('click', () => mcpConfigCache && copyText
     await refreshStatus();
     await refreshGmail();
     await refreshMcpConnect();
+    await refreshCheq();
   } catch {
     showLogin();
   }

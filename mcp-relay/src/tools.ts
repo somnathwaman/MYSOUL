@@ -22,7 +22,8 @@ export interface ToolDefinition {
     | "youtube"
     | "memory"
     | "finance"
-    | "telegram";
+    | "telegram"
+    | "cheq";
   risky: boolean;
   inputSchema: JsonSchema;
 }
@@ -2644,6 +2645,98 @@ export const DEFAULT_TOOLS: ToolDefinition[] = [
     name: "telegram_send_briefing",
     description: "Generate and send the MYSOUL morning briefing (Finance, Calendar, Tasks, unread count, YouTube stats, phone battery) to the owner's locked Telegram chat.",
     category: "telegram",
+    risky: false,
+    inputSchema: { type: "object", properties: {} },
+  },
+  // ---- CHEQ CREDIT CARD BILLS MCP (via https://mcp.cheq.one/mcp OAuth 2.1 CIMD) ----
+  {
+    name: "cheq_list_cards",
+    description: "List credit cards linked in CheQ (card_id, issuer, masked last 4 digits).",
+    category: "cheq",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { issuer: { type: "string", description: "Optional issuer filter (e.g. HDFC, SBI, Axis)." } },
+    },
+  },
+  {
+    name: "cheq_list_bills",
+    description: "List live BBPS credit card bills from CheQ (bill_id, validation_id, due date, total/min due).",
+    category: "cheq",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        card_id: { type: "string" },
+        card_ids: { type: "array", items: { type: "string" } },
+      },
+    },
+  },
+  {
+    name: "cheq_fetch_bill",
+    description: "Fetch fresh BBPS bill for a CheQ card_id if cheq_list_bills returned no bill.",
+    category: "cheq",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { card_id: { type: "string" } },
+      required: ["card_id"],
+    },
+  },
+  {
+    name: "cheq_get_rewards",
+    description: "Get live CheQ points & chips balances (and optional chips earn estimate for a bill_id + amount).",
+    category: "cheq",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        bill_id: { type: "string" },
+        amount: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "cheq_create_quote",
+    description: "Create a bill payment quote on CheQ showing payable amount, reward burn, and chips earned.",
+    category: "cheq",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        bill_id: { type: "string" },
+        amount: { type: "string" },
+        reward_selection: { type: "object" },
+      },
+      required: ["bill_id", "amount"],
+    },
+  },
+  {
+    name: "cheq_initiate_payment",
+    description: "Start a CheQ credit card bill payment from a confirmed quote_id (returns a 10-min UPI link; user pays via UPI PIN).",
+    category: "cheq",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: { quote_id: { type: "string" } },
+      required: ["quote_id"],
+    },
+  },
+  {
+    name: "cheq_get_payment_status",
+    description: "Check live payment status on CheQ (PAY_IN, PAYOUT, SUCCESS, FAILED, REFUNDED).",
+    category: "cheq",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { payment_id: { type: "string" } },
+      required: ["payment_id"],
+    },
+  },
+  {
+    name: "cheq_list_transactions",
+    description: "List past credit card bill payment transactions from CheQ.",
+    category: "cheq",
     risky: false,
     inputSchema: { type: "object", properties: {} },
   },
