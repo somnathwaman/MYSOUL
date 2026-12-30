@@ -1,4 +1,4 @@
-# MYSOUL MCP Tool Reference (143 Tools)
+# MYSOUL MCP Tool Reference (166 Tools)
 
 All tools are exposed over both:
 * **MCP Streamable HTTP:** `POST /mcp`
@@ -149,3 +149,26 @@ All tools are exposed over both:
 | youtube | `youtube_playlists` | | List YouTube playlists |
 | youtube | `youtube_subscriptions` | | List YouTube subscriptions |
 | youtube | `youtube_search` | | Search YouTube videos/channels/playlists |
+| youtube | `youtube_channel_by_handle` | | Look up any public channel by `@handle` or `channelId` |
+| youtube | `youtube_videos_list` | | List channel uploads with views, likes, comments, duration, privacy |
+| youtube | `youtube_video_get` | | Full metadata & stats for video ID(s) |
+| youtube | `youtube_video_update` | ✓ | Update title, description, tags, category, privacy, madeForKids |
+| youtube | `youtube_video_delete` | ✓ | Delete video (`dryRun: true` default) |
+| youtube | `youtube_video_upload` | ✓ | Resumable upload from `videoUrl` or `videoBase64` (default `private`) |
+| youtube | `youtube_thumbnail_set` | | Upload custom thumbnail from `imageUrl` or `imageBase64` |
+| youtube | `youtube_playlist_create` | | Create playlist |
+| youtube | `youtube_playlist_update` | | Update playlist title/description/privacy |
+| youtube | `youtube_playlist_delete` | ✓ | Delete playlist |
+| youtube | `youtube_playlist_items_list` | | List items in playlist |
+| youtube | `youtube_playlist_item_add` | | Add video to playlist |
+| youtube | `youtube_playlist_item_remove` | ✓ | Remove item from playlist |
+| youtube | `youtube_comments_list` | | List comments on a video or entire channel |
+| youtube | `youtube_comment_reply` | ✓ | Reply to a comment |
+| youtube | `youtube_comment_post` | ✓ | Post top-level comment |
+| youtube | `youtube_comment_moderate` | ✓ | Publish, hold, reject comment (optional `banAuthor`) |
+| youtube | `youtube_comment_delete` | ✓ | Delete comment |
+| youtube | `youtube_captions_list` | | List caption/subtitle tracks |
+| youtube | `youtube_rate_video` | | Like, dislike, or clear rating |
+| youtube | `youtube_analytics_report` | | Custom YouTube Analytics v2 report (needs Analytics API + scope) |
+| youtube | `youtube_top_videos` | | Top videos by views/watch time (Analytics API v2) |
+| youtube | `youtube_traffic_sources` | | Traffic source breakdown (Analytics API v2) |

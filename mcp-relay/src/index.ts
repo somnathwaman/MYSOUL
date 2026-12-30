@@ -11,6 +11,7 @@ import { renderDashboardHtml } from "./dashboard.js";
 import { GmailManager } from "./gmail.js";
 import { DriveManager } from "./drive.js";
 import { GoogleServicesManager } from "./google_services.js";
+import { YouTubeManager } from "./youtube.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const API_KEY = (process.env.API_KEY ?? "").trim();
@@ -23,6 +24,7 @@ const bridge = new PhoneBridge();
 const gmail = new GmailManager({ apiKey: API_KEY });
 const drive = new DriveManager(gmail);
 const gsvc = new GoogleServicesManager(gmail);
+const yt = new YouTubeManager(gmail);
 const app = express();
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: "15mb" }));
@@ -85,12 +87,14 @@ async function dispatchTool(
   args: Record<string, unknown>,
   source: "mcp" | "rest" | "dashboard",
 ): Promise<ToolResultPayload> {
-  if (gmail.isGmailTool(name) || drive.isDriveTool(name) || gsvc.isGoogleServiceTool(name)) {
-    const result = gsvc.isGoogleServiceTool(name)
-      ? await gsvc.callTool(name, args)
-      : drive.isDriveTool(name)
-        ? await drive.callTool(name, args)
-        : await gmail.callTool(name, args);
+  if (gmail.isGmailTool(name) || drive.isDriveTool(name) || yt.isYouTubeTool(name) || gsvc.isGoogleServiceTool(name)) {
+    const result = yt.isYouTubeTool(name)
+      ? await yt.callTool(name, args)
+      : gsvc.isGoogleServiceTool(name)
+        ? await gsvc.callTool(name, args)
+        : drive.isDriveTool(name)
+          ? await drive.callTool(name, args)
+          : await gmail.callTool(name, args);
     const firstText = result.content?.find((c) => c.type === "text")?.text;
     bridge.pushAudit({
       id: randomUUID(),
@@ -110,7 +114,7 @@ async function dispatchTool(
 
 function createMcpServer(): Server {
   const server = new Server(
-    { name: "mysoul-android-companion", version: "2.0.0" },
+    { name: "mysoul-android-companion", version: "2.1.0" },
     { capabilities: { tools: {} } },
   );
 
@@ -161,7 +165,7 @@ function createMcpServer(): Server {
 app.get("/health", (_req, res) => {
   res.json({
     ok: true,
-    version: "2.0.0",
+    version: "2.1.0",
     phoneConnected: bridge.isConnected(),
     gmailAccounts: gmail.listAccountsPublic().length,
     uptimeSec: Math.round(process.uptime()),
@@ -332,10 +336,10 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`[mysoul-relay] v2.0.0 listening on http://0.0.0.0:${PORT}`);
+  console.log(`[mysoul-relay] v2.1.0 listening on http://0.0.0.0:${PORT}`);
   console.log(`  MCP endpoint : POST /mcp (${bridge.getTools().length} tools)`);
   console.log(`  REST API     : GET /api/tools, POST /api/tools/:name`);
   console.log(`  Phone WS     : GET /ws/phone`);
-  console.log(`  Google OAuth : ${gmail.isConfigured() ? "CONFIGURED" : "NOT CONFIGURED"} (${gmail.listAccountsPublic().length} accounts — All Google Services)`);
+  console.log(`  Google OAuth : ${gmail.isConfigured() ? "CONFIGURED" : "NOT CONFIGURED"} (${gmail.listAccountsPublic().length} accounts — All Google Services + YouTube Studio/Analytics)`);
   console.log(`  Dashboard    : GET /dashboard`);
 });

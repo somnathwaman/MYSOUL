@@ -382,6 +382,7 @@ async function refreshGmail() {
         sv.gmail ? 'GMAIL' : '', sv.drive ? 'DRIVE' : '', sv.calendar ? 'CAL' : '',
         sv.contacts ? 'CONTACTS' : '', sv.tasks ? 'TASKS' : '', sv.docs ? 'DOCS' : '',
         sv.sheets ? 'SHEETS' : '', sv.slides ? 'SLIDES' : '', sv.youtube ? 'YT' : '',
+        sv.ytAnalytics ? 'YT-ANALYTICS' : '',
       ].filter(Boolean).map((b) => \`<span class="tag ok">\${b}</span>\`).join(' ');
       row.innerHTML = \`<div><div class="v" style="font-size:13px">\${esc(a.email)} \${a.isDefault ? '<span class="tag ok">DEFAULT</span>' : ''}</div><div class="k" style="margin-top:4px">alias: \${esc(a.alias)} · \${badges || '<span class="tag">reconnect</span>'}</div></div><div class="row">\${a.isDefault ? '' : \`<button class="btn secondary" data-gm-def="\${esc(a.email)}" style="padding:5px 8px;font-size:11px">Default</button>\`}<button class="btn danger" data-gm-del="\${esc(a.email)}" style="padding:5px 8px;font-size:11px">Remove</button></div>\`;
       list.appendChild(row);
