@@ -2,6 +2,7 @@ package com.mysoul.companion.ui.screens
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.app.role.RoleManager
@@ -13,6 +14,9 @@ import android.os.Environment
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.mysoul.companion.tools.CommsTools
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -184,6 +188,17 @@ fun PermissionsScreen(onRequestRuntimePermissions: () -> Unit) {
             },
         )
 
+        val smsRoleLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.StartActivityForResult(),
+        ) { result ->
+            tick++
+            if (result.resultCode == Activity.RESULT_OK) {
+                Toast.makeText(context, "MYSOUL is now Temporary Default SMS app", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Pick MYSOUL in Default Apps -> SMS app if needed", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         val isDefaultSms = CommsTools.isDefaultSmsApp(context)
         PermCard(
             title = "Temporary Default SMS App",
@@ -196,10 +211,11 @@ fun PermissionsScreen(onRequestRuntimePermissions: () -> Unit) {
             actionLabel = "Set Default",
             onAction = {
                 val rm = context.getSystemService(RoleManager::class.java)
-                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_SMS)) {
+                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_SMS) && !rm.isRoleHeld(RoleManager.ROLE_SMS)) {
                     runCatching {
-                        context.startActivity(rm.createRequestRoleIntent(RoleManager.ROLE_SMS))
-                    }.onFailure {
+                        smsRoleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_SMS))
+                    }.onFailure { err ->
+                        Toast.makeText(context, "Opening Default Apps (${err.message})", Toast.LENGTH_SHORT).show()
                         context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
                     }
                 } else {
@@ -207,11 +223,13 @@ fun PermissionsScreen(onRequestRuntimePermissions: () -> Unit) {
                 }
             },
         )
-        if (isDefaultSms) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = { context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Switch Back to Samsung / Google Messages") }
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(if (isDefaultSms) "Switch Back to Messages" else "Open Default Apps", fontSize = 12.sp)
+            }
         }
 
         val appOps = context.getSystemService(AppOpsManager::class.java)
