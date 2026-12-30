@@ -1,2 +1,8 @@
 -keep class com.mysoul.companion.** { *; }
 -keep class rikka.shizuku.** { *; }
+-keep class okhttp3.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-keep class androidx.security.** { *; }
+-dontwarn com.google.errorprone.annotations.**
+-keepattributes Signature,*Annotation*,EnclosingMethod,InnerClasses
