@@ -21,10 +21,15 @@ class CompanionService : Service() {
             stopCompletely()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_REFRESH_WAKE) {
+            syncWakeLock()
+            return START_NOT_STICKY
+        }
 
-        startForeground(NOTIF_ID, buildNotification("Active — connecting to Oracle VPS"))
+        val modeLabel = if (MySoulApp.instance.prefs.ecoMode.value) "Eco Mode" else "Instant Wake"
+        startForeground(NOTIF_ID, buildNotification("Active ($modeLabel) — Oracle VPS"))
         MySoulApp.instance.setMasterActive(true)
-        acquireWakeLock()
+        syncWakeLock()
         MySoulApp.instance.bridgeClient.start()
         return START_NOT_STICKY
     }
@@ -42,6 +47,14 @@ class CompanionService : Service() {
         releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun syncWakeLock() {
+        if (MySoulApp.instance.prefs.ecoMode.value) {
+            releaseWakeLock()
+        } else {
+            acquireWakeLock()
+        }
     }
 
     private fun acquireWakeLock() {
@@ -89,11 +102,18 @@ class CompanionService : Service() {
     companion object {
         const val ACTION_START = "com.mysoul.companion.ACTION_START"
         const val ACTION_STOP = "com.mysoul.companion.ACTION_STOP"
+        const val ACTION_REFRESH_WAKE = "com.mysoul.companion.ACTION_REFRESH_WAKE"
         private const val NOTIF_ID = 1001
 
         fun start(context: Context) {
             val intent = Intent(context, CompanionService::class.java).apply { action = ACTION_START }
             context.startForegroundService(intent)
+        }
+
+        fun refreshWakeMode(context: Context) {
+            if (!MySoulApp.instance.masterActive.value) return
+            val intent = Intent(context, CompanionService::class.java).apply { action = ACTION_REFRESH_WAKE }
+            context.startService(intent)
         }
 
         fun stop(context: Context) {

@@ -1,4 +1,4 @@
-# MYSOUL MCP Tool Reference (45 Tools)
+# MYSOUL MCP Tool Reference (51 Tools)
 
 All tools are exposed over both:
 * **MCP Streamable HTTP:** `POST /mcp`
@@ -51,3 +51,9 @@ All tools are exposed over both:
 | shizuku | `shizuku_force_stop` | ✓ | Force-stop app package via Shizuku |
 | shizuku | `shizuku_install_apk` | ✓ | Install APK from device path via Shizuku |
 | shizuku | `shizuku_put_setting` | ✓ | Modify `system`/`secure`/`global` setting via Shizuku |
+| ui | `screens_list` | | List 37+ built-in Android/Samsung screen shortcuts + custom saved routes |
+| ui | `screen_open` | | Jump directly to mapped screen via Intent (~100ms) with local macro fallback |
+| ui | `screen_save` | | Persist custom screen shortcut (direct Intent and/or macro steps) on-device |
+| system | `open_intent` | | Launch any exported Android Intent directly (`action`, `packageName`, `className`, `dataUri`, `extras`) |
+| ui | `ui_batch` | | Execute multi-step UI macro locally on-device in 1 single API call |
+| ui | `ui_scroll_select` | | Scroll a list, multi-select matching items, optionally tap confirm button in 1 call |

@@ -25,6 +25,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -67,6 +68,7 @@ fun HomeScreen(onOpenConnection: () -> Unit, onOpenPermissions: () -> Unit) {
     val accConnected by MySoulAccessibilityService.connected.collectAsState()
     val notifConnected by MySoulNotificationListener.connected.collectAsState()
     val approvals by app.prefs.approvalRequiredTools.collectAsState()
+    val ecoMode by app.prefs.ecoMode.collectAsState()
     val audit by app.auditStore.records.collectAsState()
 
     val stateColor = when {
@@ -220,8 +222,37 @@ fun HomeScreen(onOpenConnection: () -> Unit, onOpenPermissions: () -> Unit) {
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
+            Row(
+                Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Eco Battery Mode", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (ecoMode) "No continuous wake lock · 30/60s heartbeat" else "Instant Wake · continuous wake lock",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                    )
+                }
+                Switch(
+                    checked = ecoMode,
+                    onCheckedChange = { enabled ->
+                        app.prefs.setEcoMode(enabled)
+                        CompanionService.refreshWakeMode(context)
+                    },
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = PanelDark),
+            border = BorderStroke(1.dp, BorderDark),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("DEEP CONTROL STATUS", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text("DEEP CONTROL STATUS (v1.1.0)", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 ServiceRow("Accessibility UI & Screenshots", accConnected)
                 ServiceRow("Notification Listener", notifConnected)
                 ServiceRow("Shizuku Non-Root Shell", ShizukuTools.isAvailable())

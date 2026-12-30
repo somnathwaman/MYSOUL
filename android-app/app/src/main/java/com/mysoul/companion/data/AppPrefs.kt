@@ -25,6 +25,9 @@ class AppPrefs(context: Context) {
     private val _keepScreenAwake = MutableStateFlow(prefs.getBoolean(KEY_KEEP_AWAKE, false))
     val keepScreenAwake: StateFlow<Boolean> = _keepScreenAwake.asStateFlow()
 
+    private val _ecoMode = MutableStateFlow(prefs.getBoolean(KEY_ECO_MODE, true))
+    val ecoMode: StateFlow<Boolean> = _ecoMode.asStateFlow()
+
     fun setConnection(url: String, token: String) {
         val cleanUrl = url.trim().trimEnd('/')
         val cleanToken = token.trim()
@@ -53,6 +56,11 @@ class AppPrefs(context: Context) {
         _keepScreenAwake.value = enabled
     }
 
+    fun setEcoMode(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ECO_MODE, enabled).apply()
+        _ecoMode.value = enabled
+    }
+
     fun requiresApproval(toolName: String): Boolean = _approvalRequiredTools.value.contains(toolName)
 
     private fun createSecurePrefs(context: Context): SharedPreferences {
@@ -77,5 +85,6 @@ class AppPrefs(context: Context) {
         private const val KEY_API_KEY = "api_key"
         private const val KEY_APPROVAL_TOOLS = "approval_tools"
         private const val KEY_KEEP_AWAKE = "keep_awake"
+        private const val KEY_ECO_MODE = "eco_mode"
     }
 }

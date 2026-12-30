@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import com.mysoul.companion.data.AppPrefs
 import com.mysoul.companion.data.ApprovalManager
 import com.mysoul.companion.data.AuditStore
+import com.mysoul.companion.data.ScreenRegistry
 import com.mysoul.companion.bridge.BridgeClient
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +18,8 @@ class MySoulApp : Application() {
     lateinit var auditStore: AuditStore
         private set
     lateinit var approvalManager: ApprovalManager
+        private set
+    lateinit var screenRegistry: ScreenRegistry
         private set
     lateinit var bridgeClient: BridgeClient
         private set
@@ -31,6 +34,7 @@ class MySoulApp : Application() {
         prefs = AppPrefs(this)
         auditStore = AuditStore(this)
         approvalManager = ApprovalManager(this)
+        screenRegistry = ScreenRegistry(this)
         bridgeClient = BridgeClient(this)
         // Always start STOPPED on fresh app launch/reboot until user explicitly taps START.
         _masterActive.value = false

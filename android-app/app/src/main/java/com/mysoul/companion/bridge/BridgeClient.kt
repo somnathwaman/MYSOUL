@@ -33,7 +33,7 @@ class BridgeClient(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
+        .pingInterval(30, TimeUnit.SECONDS)
         .connectTimeout(15, TimeUnit.SECONDS)
         .build()
 
@@ -179,6 +179,7 @@ class BridgeClient(private val context: Context) {
                     put("accessibilityEnabled", MySoulAccessibilityService.connected.value)
                     put("notificationsEnabled", MySoulNotificationListener.connected.value)
                     put("shizukuAvailable", ShizukuTools.isAvailable())
+                    put("ecoMode", MySoulApp.instance.prefs.ecoMode.value)
                 }
                 val hb = JSONObject().apply {
                     put("type", "heartbeat")
@@ -187,7 +188,9 @@ class BridgeClient(private val context: Context) {
                     put("device", device)
                 }
                 runCatching { ws.send(hb.toString()) }
-                delay(10_000L)
+                val screenOn = telemetry.optBoolean("screenOn", true)
+                val intervalMs = if (screenOn) 30_000L else 60_000L
+                delay(intervalMs)
             }
         }
     }

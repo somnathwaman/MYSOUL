@@ -619,4 +619,103 @@ export const DEFAULT_TOOLS: ToolDefinition[] = [
       required: ["namespace", "key", "value"],
     },
   },
+
+  // ---- LIGHTNING SPEED SCREEN MAP & ON-DEVICE MACROS ----
+  {
+    name: "screens_list",
+    description: "List all mapped Android & Samsung One UI screen shortcuts (direct Intents and cached local fallback macros), including user-saved custom screens.",
+    category: "ui",
+    risky: false,
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "screen_open",
+    description: "Jump directly to a mapped screen by id (e.g. deep_sleep, background_limits, battery, app_info, wifi, bluetooth, accessibility, notifications, all_files, dnd, display, sound, storage, location, apps, power_saving, charging_settings). Tries direct Intent first (~100ms), then auto-runs its local fallback macro on-device if blocked.",
+    category: "ui",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        packageName: { type: "string", description: "Optional target package for app_info or app_notifications." },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "screen_save",
+    description: "Save or update a custom screen shortcut (direct Intent and/or fallback macro steps) persistently on the phone for instant future jumps.",
+    category: "ui",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        label: { type: "string" },
+        intent: {
+          type: "object",
+          properties: {
+            action: { type: "string" },
+            packageName: { type: "string" },
+            className: { type: "string" },
+            dataUri: { type: "string" },
+          },
+        },
+        steps: { type: "array", items: { type: "object" } },
+      },
+      required: ["id", "label"],
+    },
+  },
+  {
+    name: "open_intent",
+    description: "Launch any exported Android Intent directly (action, packageName, className, dataUri, string extras).",
+    category: "system",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string" },
+        packageName: { type: "string" },
+        className: { type: "string" },
+        dataUri: { type: "string" },
+        extras: { type: "object" },
+      },
+    },
+  },
+  {
+    name: "ui_batch",
+    description: "Execute a multi-step UI macro locally on the phone in ONE API call (zero network round-trips between steps). Step types: open_screen, open_intent, wait, wait_for_text, tap, long_press, swipe, scroll_to, type, global_action, tree, screenshot.",
+    category: "ui",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        steps: {
+          type: "array",
+          items: { type: "object" },
+          description: "Ordered list of step objects, each containing a 'type' field plus step arguments.",
+        },
+        stopOnError: { type: "boolean", default: true },
+        returnTree: { type: "boolean", default: false },
+      },
+      required: ["steps"],
+    },
+  },
+  {
+    name: "ui_scroll_select",
+    description: "Scroll through a list on-device, tap every item matching targets[], optionally tap a confirm button (e.g. 'Add'), and return { selected, missing, scannedCount, confirmed } in ONE call.",
+    category: "ui",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        targets: { type: "array", items: { type: "string" } },
+        exact: { type: "boolean", default: true },
+        maxScrolls: { type: "number", minimum: 1, maximum: 25, default: 12 },
+        scrollToTopFirst: { type: "boolean", default: false },
+        confirmText: { type: "string", description: "Optional button text to tap after selecting items (e.g. 'Add')." },
+      },
+      required: ["targets"],
+    },
+  },
 ];

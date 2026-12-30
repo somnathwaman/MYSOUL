@@ -3,6 +3,7 @@ package com.mysoul.companion.bridge
 import android.content.Context
 import com.mysoul.companion.MySoulApp
 import com.mysoul.companion.data.AuditRecord
+import com.mysoul.companion.tools.AutomationTools
 import com.mysoul.companion.tools.CommsTools
 import com.mysoul.companion.tools.FileTools
 import com.mysoul.companion.tools.MediaTools
@@ -150,6 +151,14 @@ object ToolDispatcher {
         "shizuku_force_stop" -> ShizukuTools.forceStop(args)
         "shizuku_install_apk" -> ShizukuTools.installApk(args)
         "shizuku_put_setting" -> ShizukuTools.putSetting(args)
+
+        // Lightning Speed Screen Map & On-Device Macros
+        "screens_list" -> AutomationTools.screensList()
+        "screen_open" -> AutomationTools.screenOpen(context, args)
+        "screen_save" -> AutomationTools.screenSave(args)
+        "open_intent" -> AutomationTools.openIntent(context, args)
+        "ui_batch" -> AutomationTools.uiBatch(context, args)
+        "ui_scroll_select" -> AutomationTools.uiScrollSelect(context, args)
 
         else -> throw IllegalArgumentException("Unknown tool: $name")
     }

@@ -60,6 +60,13 @@ object ToolRegistry {
         ToolMeta("shizuku_force_stop", "shizuku", "Force-stop app via Shizuku", risky = true),
         ToolMeta("shizuku_install_apk", "shizuku", "Install APK via Shizuku", risky = true),
         ToolMeta("shizuku_put_setting", "shizuku", "Modify system/secure/global setting", risky = true),
+
+        ToolMeta("screens_list", "ui", "List mapped Android/Samsung screen shortcuts"),
+        ToolMeta("screen_open", "ui", "Open mapped screen via direct Intent or local macro"),
+        ToolMeta("screen_save", "ui", "Save custom screen shortcut/macro"),
+        ToolMeta("open_intent", "system", "Launch any exported Android Intent directly"),
+        ToolMeta("ui_batch", "ui", "Execute multi-step UI macro locally in 1 call"),
+        ToolMeta("ui_scroll_select", "ui", "Scroll list and multi-select items on-device"),
     )
 
     val riskyNames: Set<String> = all.filter { it.risky }.map { it.name }.toSet()

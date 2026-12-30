@@ -75,7 +75,7 @@ async function run() {
   const headers = { Authorization: `Bearer ${API_KEY}`, "Content-Type": "application/json" };
   const status = await fetch(`${BASE}/api/status`, { headers }).then((r) => r.json());
   assert(status.connected === true, "phone should be connected");
-  assert(status.toolCount >= 40, `expected >= 40 tools, got ${status.toolCount}`);
+  assert(status.toolCount >= 51, `expected >= 51 tools, got ${status.toolCount}`);
   console.log(`[PASS] /api/status connected=true, tools=${status.toolCount}`);
 
   // 5. REST parallel tool calls (no lock!)
