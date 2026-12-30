@@ -8,26 +8,60 @@ const PRIORITY_PREFIXES = [
   "finance_",
   "db_backup_now",
   "telegram_send_briefing",
+  // Gmail, Drive, Calendar, Contacts, Tasks
+  "gmail_accounts",
+  "gmail_profile",
   "gmail_search",
   "gmail_read",
   "gmail_send",
-  "gmail_profile",
+  "gmail_labels_list",
+  "drive_about",
+  "drive_search",
+  "drive_list",
+  "gcal_calendars_list",
   "gcal_events_list",
   "gcal_event_create",
+  "gcontacts_list",
+  "gcontacts_search",
   "gtasks_",
-  "drive_search",
-  "drive_about",
+  // YouTube
   "youtube_channel",
   "youtube_videos_list",
+  "youtube_video_get",
+  "youtube_playlists",
   "youtube_comments_list",
   "youtube_analytics_report",
   "youtube_top_videos",
+  "youtube_traffic_sources",
+  // Phone telemetry, apps, comms, files, quick controls
   "device_info",
+  "apps_list",
+  "app_launch",
+  "usage_stats",
+  "battery_detail",
+  "network_info",
+  "bluetooth_list",
+  "sensors_read",
   "sms_list",
   "sms_stats",
+  "sms_status",
   "notifications_list",
-  "app_launch",
-  "ui_open_screen",
+  "contacts_search",
+  "call_log_list",
+  "calendar_list",
+  "files_list",
+  "files_search",
+  "files_info",
+  "clipboard_get",
+  "alarm_set",
+  "set_volume",
+  "set_brightness",
+  "set_dnd",
+  "set_flashlight",
+  "url_open",
+  "open_settings",
+  "screen_open",
+  "screens_list",
 ];
 
 interface ProviderSlot {
@@ -510,9 +544,28 @@ export class AiRouter {
 
         const out = await opts.executeTool(name, args);
         toolsExecuted.push(name);
-        const text = out.ok
-          ? (out.content?.find((b) => b.type === "text")?.text ?? "ok").slice(0, 5000)
+        let text = out.ok
+          ? (out.content?.find((b) => b.type === "text")?.text ?? "ok")
           : `Error: ${out.error ?? "failed"}`;
+        if (out.ok && text.length > 5000) {
+          try {
+            const parsed = JSON.parse(text) as unknown;
+            if (Array.isArray(parsed)) {
+              const userApps = name === "apps_list" ? parsed.filter((x) => !(x as { system?: boolean })?.system).length : undefined;
+              const systemApps = name === "apps_list" ? parsed.filter((x) => Boolean((x as { system?: boolean })?.system)).length : undefined;
+              text = JSON.stringify({
+                totalCount: parsed.length,
+                ...(userApps !== undefined ? { userApps, systemApps } : {}),
+                truncated: true,
+                sample: parsed.slice(0, 35),
+              });
+            } else {
+              text = text.slice(0, 5000);
+            }
+          } catch {
+            text = text.slice(0, 5000);
+          }
+        }
         messages.push({
           role: "tool",
           tool_call_id: call.id,
