@@ -1,0 +1,36 @@
+services:
+  mcp-relay:
+    build: .
+    container_name: mysoul-mcp-relay
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - PORT=8787
+    expose:
+      - "8787"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8787/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: mysoul-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - VPS_DOMAIN=${VPS_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - mcp-relay
+
+volumes:
+  caddy_data:
+  caddy_config:

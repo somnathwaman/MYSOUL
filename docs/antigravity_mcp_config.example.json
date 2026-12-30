@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "mysoul-phone": {
+      "serverUrl": "https://<YOUR_ORACLE_IP>.sslip.io/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_API_KEY>"
+      }
+    }
+  }
+}

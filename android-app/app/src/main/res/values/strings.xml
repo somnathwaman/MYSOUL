@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">MYSOUL</string>
+    <string name="accessibility_description">Allows MYSOUL to inspect screen UI elements, perform gestures, type text, and take screenshots while your master START switch is active.</string>
+</resources>

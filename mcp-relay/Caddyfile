@@ -1,0 +1,6 @@
+{$VPS_DOMAIN} {
+    encode gzip
+    reverse_proxy mcp-relay:8787 {
+        flush_interval -1
+    }
+}

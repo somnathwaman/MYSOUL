@@ -1,0 +1,2 @@
+-keep class com.mysoul.companion.** { *; }
+-keep class rikka.shizuku.** { *; }

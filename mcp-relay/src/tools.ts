@@ -1,0 +1,622 @@
+export type JsonSchema = Record<string, unknown>;
+
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  category: "system" | "ui" | "comms" | "productivity" | "files" | "media" | "shizuku";
+  risky: boolean;
+  inputSchema: JsonSchema;
+}
+
+export const DEFAULT_TOOLS: ToolDefinition[] = [
+  // ---- SYSTEM & DEVICE ----
+  {
+    name: "device_info",
+    description: "Get full Android device telemetry: model, OS, battery, charging, temperature, RAM, storage, network, screen state, brightness, volumes, DND, permissions, and Shizuku status.",
+    category: "system",
+    risky: false,
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "set_volume",
+    description: "Set Android audio stream volume (0-100 percent).",
+    category: "system",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        stream: { type: "string", enum: ["media", "ring", "alarm", "notification"], default: "media" },
+        percent: { type: "number", minimum: 0, maximum: 100 },
+      },
+      required: ["percent"],
+    },
+  },
+  {
+    name: "set_brightness",
+    description: "Set screen brightness (0-255) or enable auto-brightness.",
+    category: "system",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        level: { type: "number", minimum: 0, maximum: 255 },
+        auto: { type: "boolean", default: false },
+      },
+    },
+  },
+  {
+    name: "set_dnd",
+    description: "Enable or disable Do Not Disturb mode.",
+    category: "system",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { enabled: { type: "boolean" } },
+      required: ["enabled"],
+    },
+  },
+  {
+    name: "set_flashlight",
+    description: "Turn the camera flashlight (torch) on or off.",
+    category: "system",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { enabled: { type: "boolean" } },
+      required: ["enabled"],
+    },
+  },
+  {
+    name: "vibrate",
+    description: "Vibrate the phone for a duration in milliseconds.",
+    category: "system",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { durationMs: { type: "number", minimum: 50, maximum: 5000, default: 250 } },
+    },
+  },
+  {
+    name: "wake_screen",
+    description: "Turn the screen on briefly (wake lock).",
+    category: "system",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { durationMs: { type: "number", minimum: 1000, maximum: 60000, default: 10000 } },
+    },
+  },
+  {
+    name: "get_location",
+    description: "Get the phone's current or last-known GPS/network coordinates.",
+    category: "system",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { fresh: { type: "boolean", default: false } },
+    },
+  },
+  {
+    name: "open_settings",
+    description: "Open an Android Settings screen (main, wifi, bluetooth, accessibility, notifications, apps, battery, display, location).",
+    category: "system",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        page: {
+          type: "string",
+          enum: ["main", "wifi", "bluetooth", "accessibility", "notifications", "apps", "battery", "display", "location", "storage"],
+          default: "main",
+        },
+      },
+    },
+  },
+
+  // ---- UI AUTOMATION & SCREEN ----
+  {
+    name: "ui_tree",
+    description: "Dump the current screen's Accessibility UI hierarchy as compact JSON nodes (text, contentDesc, resourceId, bounds, center [x,y], flags).",
+    category: "ui",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        maxNodes: { type: "number", minimum: 20, maximum: 500, default: 200 },
+        includeEmpty: { type: "boolean", default: false },
+      },
+    },
+  },
+  {
+    name: "ui_tap",
+    description: "Tap the screen at (x, y) coordinates OR tap a UI element matching text, contentDesc, or resourceId.",
+    category: "ui",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        x: { type: "number" },
+        y: { type: "number" },
+        text: { type: "string" },
+        contentDesc: { type: "string" },
+        resourceId: { type: "string" },
+        exact: { type: "boolean", default: false },
+      },
+    },
+  },
+  {
+    name: "ui_long_press",
+    description: "Long-press at (x, y) coordinates or matching UI element.",
+    category: "ui",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        x: { type: "number" },
+        y: { type: "number" },
+        text: { type: "string" },
+        contentDesc: { type: "string" },
+        resourceId: { type: "string" },
+        durationMs: { type: "number", minimum: 300, maximum: 5000, default: 700 },
+      },
+    },
+  },
+  {
+    name: "ui_swipe",
+    description: "Swipe on screen by coordinates (x1,y1 -> x2,y2) or by direction (up, down, left, right).",
+    category: "ui",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        x1: { type: "number" },
+        y1: { type: "number" },
+        x2: { type: "number" },
+        y2: { type: "number" },
+        direction: { type: "string", enum: ["up", "down", "left", "right"] },
+        durationMs: { type: "number", minimum: 100, maximum: 3000, default: 350 },
+      },
+    },
+  },
+  {
+    name: "ui_type",
+    description: "Type text into the currently focused input field or an element matching text/contentDesc/resourceId.",
+    category: "ui",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string" },
+        resourceId: { type: "string" },
+        targetText: { type: "string" },
+        contentDesc: { type: "string" },
+        clear: { type: "boolean", default: false },
+      },
+      required: ["text"],
+    },
+  },
+  {
+    name: "ui_global_action",
+    description: "Perform a global Android navigation action.",
+    category: "ui",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen"],
+        },
+      },
+      required: ["action"],
+    },
+  },
+  {
+    name: "screen_screenshot",
+    description: "Take a screenshot of the phone screen via Android 11+ Accessibility API (no projection popup) and return it as a JPEG image.",
+    category: "ui",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        maxWidth: { type: "number", minimum: 320, maximum: 1440, default: 720 },
+        quality: { type: "number", minimum: 20, maximum: 95, default: 65 },
+      },
+    },
+  },
+
+  // ---- NOTIFICATIONS & COMMS ----
+  {
+    name: "notifications_list",
+    description: "List active and recent notifications (app, title, text, key, timestamp, canReply).",
+    category: "comms",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        packageName: { type: "string" },
+        limit: { type: "number", minimum: 1, maximum: 100, default: 30 },
+        includeHistory: { type: "boolean", default: true },
+      },
+    },
+  },
+  {
+    name: "notifications_reply",
+    description: "Reply inline to a notification that supports direct reply (e.g., WhatsApp, SMS, Telegram).",
+    category: "comms",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        key: { type: "string" },
+        text: { type: "string" },
+      },
+      required: ["key", "text"],
+    },
+  },
+  {
+    name: "notifications_dismiss",
+    description: "Dismiss a specific notification by key, or dismiss all dismissible notifications.",
+    category: "comms",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        key: { type: "string" },
+        all: { type: "boolean", default: false },
+      },
+    },
+  },
+  {
+    name: "sms_list",
+    description: "Read or search SMS messages from inbox/sent/all.",
+    category: "comms",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        box: { type: "string", enum: ["inbox", "sent", "all"], default: "inbox" },
+        query: { type: "string" },
+        sender: { type: "string" },
+        limit: { type: "number", minimum: 1, maximum: 100, default: 20 },
+      },
+    },
+  },
+  {
+    name: "sms_send",
+    description: "Send an SMS text message to a phone number.",
+    category: "comms",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        to: { type: "string" },
+        body: { type: "string" },
+      },
+      required: ["to", "body"],
+    },
+  },
+  {
+    name: "call_log_list",
+    description: "List recent phone calls (incoming, outgoing, missed).",
+    category: "comms",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { limit: { type: "number", minimum: 1, maximum: 100, default: 25 } },
+    },
+  },
+  {
+    name: "call_make",
+    description: "Initiate a phone call (or open the dialer pre-filled if dialOnly is true).",
+    category: "comms",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        number: { type: "string" },
+        dialOnly: { type: "boolean", default: false },
+      },
+      required: ["number"],
+    },
+  },
+
+  // ---- APPS, CLIPBOARD, CONTACTS, CALENDAR ----
+  {
+    name: "apps_list",
+    description: "List installed Android apps with label, package name, and system flag.",
+    category: "productivity",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        includeSystem: { type: "boolean", default: false },
+        query: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "app_launch",
+    description: "Launch an installed app by packageName or fuzzy app label.",
+    category: "productivity",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        packageName: { type: "string" },
+        label: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "clipboard_get",
+    description: "Read current clipboard text (works best when app is foreground or Accessibility is active).",
+    category: "productivity",
+    risky: false,
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "clipboard_set",
+    description: "Copy text to the Android clipboard.",
+    category: "productivity",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { text: { type: "string" } },
+      required: ["text"],
+    },
+  },
+  {
+    name: "contacts_search",
+    description: "Search contacts by name or phone number.",
+    category: "productivity",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string" },
+        limit: { type: "number", minimum: 1, maximum: 100, default: 25 },
+      },
+    },
+  },
+  {
+    name: "calendar_list",
+    description: "List calendar events within a time window (epoch ms or days ahead).",
+    category: "productivity",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        daysAhead: { type: "number", minimum: 1, maximum: 365, default: 7 },
+        limit: { type: "number", minimum: 1, maximum: 100, default: 30 },
+      },
+    },
+  },
+  {
+    name: "calendar_create",
+    description: "Create a new calendar event on the primary writable calendar.",
+    category: "productivity",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        description: { type: "string" },
+        location: { type: "string" },
+        startMs: { type: "number" },
+        endMs: { type: "number" },
+      },
+      required: ["title", "startMs"],
+    },
+  },
+  {
+    name: "alarm_set",
+    description: "Set an alarm (hour/minute) or countdown timer (timerSeconds).",
+    category: "productivity",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        hour: { type: "number", minimum: 0, maximum: 23 },
+        minute: { type: "number", minimum: 0, maximum: 59 },
+        timerSeconds: { type: "number", minimum: 1, maximum: 86400 },
+        message: { type: "string" },
+      },
+    },
+  },
+
+  // ---- FILES ----
+  {
+    name: "files_list",
+    description: "List files and folders at a path (defaults to shared storage root /storage/emulated/0).",
+    category: "files",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", default: "/storage/emulated/0" },
+        limit: { type: "number", minimum: 1, maximum: 500, default: 100 },
+      },
+    },
+  },
+  {
+    name: "files_read",
+    description: "Read a file as UTF-8 text or base64 (for small binaries).",
+    category: "files",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        encoding: { type: "string", enum: ["utf8", "base64"], default: "utf8" },
+        maxBytes: { type: "number", minimum: 1, maximum: 5242880, default: 262144 },
+      },
+      required: ["path"],
+    },
+  },
+  {
+    name: "files_write",
+    description: "Write or append text/base64 content to a file on device storage.",
+    category: "files",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        content: { type: "string" },
+        encoding: { type: "string", enum: ["utf8", "base64"], default: "utf8" },
+        append: { type: "boolean", default: false },
+      },
+      required: ["path", "content"],
+    },
+  },
+  {
+    name: "files_delete",
+    description: "Delete a file or directory on device storage.",
+    category: "files",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        recursive: { type: "boolean", default: false },
+      },
+      required: ["path"],
+    },
+  },
+  {
+    name: "files_search",
+    description: "Search for files by substring or extension under a directory.",
+    category: "files",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        root: { type: "string", default: "/storage/emulated/0" },
+        query: { type: "string" },
+        maxResults: { type: "number", minimum: 1, maximum: 200, default: 50 },
+      },
+      required: ["query"],
+    },
+  },
+
+  // ---- CAMERA, AUDIO & MEDIA ----
+  {
+    name: "camera_capture",
+    description: "Capture a photo from the back or front camera and return it as a JPEG image.",
+    category: "media",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        lens: { type: "string", enum: ["back", "front"], default: "back" },
+        maxWidth: { type: "number", minimum: 320, maximum: 1920, default: 960 },
+        quality: { type: "number", minimum: 30, maximum: 95, default: 75 },
+      },
+    },
+  },
+  {
+    name: "gallery_list",
+    description: "List recent photos from MediaStore.",
+    category: "media",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { limit: { type: "number", minimum: 1, maximum: 100, default: 20 } },
+    },
+  },
+  {
+    name: "gallery_read",
+    description: "Read a photo from MediaStore by numeric ID and return a resized JPEG image.",
+    category: "media",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "number" },
+        maxWidth: { type: "number", minimum: 240, maximum: 1600, default: 800 },
+        quality: { type: "number", minimum: 30, maximum: 95, default: 70 },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "audio_record",
+    description: "Record an audio clip from the phone microphone (M4A/AAC) and return base64.",
+    category: "media",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        durationSec: { type: "number", minimum: 1, maximum: 30, default: 5 },
+      },
+    },
+  },
+  {
+    name: "tts_speak",
+    description: "Speak text aloud using the phone's Text-to-Speech engine.",
+    category: "media",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string" },
+        rate: { type: "number", minimum: 0.5, maximum: 2.0, default: 1.0 },
+      },
+      required: ["text"],
+    },
+  },
+
+  // ---- SHIZUKU POWER CONTROL ----
+  {
+    name: "shizuku_shell",
+    description: "Execute a non-root ADB shell command through Shizuku.",
+    category: "shizuku",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        command: { type: "string" },
+        timeoutMs: { type: "number", minimum: 1000, maximum: 60000, default: 15000 },
+      },
+      required: ["command"],
+    },
+  },
+  {
+    name: "shizuku_force_stop",
+    description: "Force-stop an app package via Shizuku.",
+    category: "shizuku",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: { packageName: { type: "string" } },
+      required: ["packageName"],
+    },
+  },
+  {
+    name: "shizuku_install_apk",
+    description: "Install an APK from a path on the phone via Shizuku (pm install -r).",
+    category: "shizuku",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: { apkPath: { type: "string" } },
+      required: ["apkPath"],
+    },
+  },
+  {
+    name: "shizuku_put_setting",
+    description: "Update an Android system, secure, or global setting via Shizuku.",
+    category: "shizuku",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        namespace: { type: "string", enum: ["system", "secure", "global"] },
+        key: { type: "string" },
+        value: { type: "string" },
+      },
+      required: ["namespace", "key", "value"],
+    },
+  },
+];
