@@ -498,7 +498,10 @@ export class YouTubeManager {
       const errObj = parsed.error as { message?: string } | undefined;
       const msg = errObj?.message ?? raw.slice(0, 300);
       if (res.status === 403 && msg.toLowerCase().includes("insufficient")) {
-        throw new Error(`YouTube API 403 (scope missing): Click '+ Connect Google' in /dashboard to grant yt-analytics.readonly.`);
+        const needed = url.includes("youtubeanalytics.googleapis.com")
+          ? "yt-analytics.readonly"
+          : "youtube.force-ssl";
+        throw new Error(`YouTube API 403 (missing ${needed} scope): Click '+ Connect Google' in /dashboard to grant updated YouTube scopes. (${msg})`);
       }
       throw new Error(`YouTube API ${res.status}: ${msg}`);
     }

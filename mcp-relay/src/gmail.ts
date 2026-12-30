@@ -18,6 +18,7 @@ export const GMAIL_SCOPES = [
   "https://www.googleapis.com/auth/spreadsheets",
   "https://www.googleapis.com/auth/presentations",
   "https://www.googleapis.com/auth/youtube",
+  "https://www.googleapis.com/auth/youtube.force-ssl",
   "https://www.googleapis.com/auth/yt-analytics.readonly",
 ].join(" ");
 
@@ -112,6 +113,7 @@ export class GmailManager {
           sheets: s.includes("auth/spreadsheets"),
           slides: s.includes("auth/presentations"),
           youtube: s.includes("auth/youtube"),
+          ytComments: s.includes("youtube.force-ssl"),
           ytAnalytics: s.includes("yt-analytics"),
         },
         tokenCached: Boolean(a.accessToken && (a.expiresAt ?? 0) > Date.now() + 60_000),
