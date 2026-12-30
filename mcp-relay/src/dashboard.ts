@@ -126,7 +126,7 @@ export function renderDashboardHtml(): string {
 
       <div class="card">
         <h2>
-          <span>Google Accounts (Gmail + Drive)</span>
+          <span>Google Accounts (All Services)</span>
           <span class="pill" id="gmailPill">0 connected</span>
         </h2>
         <div id="gmailNotice" class="muted" style="margin-bottom:8px"></div>
@@ -377,7 +377,13 @@ async function refreshGmail() {
       row.style.justifyContent = 'space-between';
       row.style.alignItems = 'center';
       row.style.gap = '8px';
-      row.innerHTML = \`<div><div class="v" style="font-size:13px">\${esc(a.email)} \${a.isDefault ? '<span class="tag ok">DEFAULT</span>' : ''} \${a.hasDriveScope ? '<span class="tag ok">DRIVE</span>' : '<span class="tag">NO DRIVE</span>'}</div><div class="k">alias: \${esc(a.alias)}</div></div><div class="row">\${a.isDefault ? '' : \`<button class="btn secondary" data-gm-def="\${esc(a.email)}" style="padding:5px 8px;font-size:11px">Default</button>\`}<button class="btn danger" data-gm-del="\${esc(a.email)}" style="padding:5px 8px;font-size:11px">Remove</button></div>\`;
+      const sv = a.services || {};
+      const badges = [
+        sv.gmail ? 'GMAIL' : '', sv.drive ? 'DRIVE' : '', sv.calendar ? 'CAL' : '',
+        sv.contacts ? 'CONTACTS' : '', sv.tasks ? 'TASKS' : '', sv.docs ? 'DOCS' : '',
+        sv.sheets ? 'SHEETS' : '', sv.slides ? 'SLIDES' : '', sv.youtube ? 'YT' : '',
+      ].filter(Boolean).map((b) => \`<span class="tag ok">\${b}</span>\`).join(' ');
+      row.innerHTML = \`<div><div class="v" style="font-size:13px">\${esc(a.email)} \${a.isDefault ? '<span class="tag ok">DEFAULT</span>' : ''}</div><div class="k" style="margin-top:4px">alias: \${esc(a.alias)} · \${badges || '<span class="tag">reconnect</span>'}</div></div><div class="row">\${a.isDefault ? '' : \`<button class="btn secondary" data-gm-def="\${esc(a.email)}" style="padding:5px 8px;font-size:11px">Default</button>\`}<button class="btn danger" data-gm-del="\${esc(a.email)}" style="padding:5px 8px;font-size:11px">Remove</button></div>\`;
       list.appendChild(row);
     }
     list.querySelectorAll('[data-gm-def]').forEach((btn) => {

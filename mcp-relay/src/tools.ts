@@ -3,7 +3,23 @@ export type JsonSchema = Record<string, unknown>;
 export interface ToolDefinition {
   name: string;
   description: string;
-  category: "system" | "ui" | "comms" | "productivity" | "files" | "media" | "shizuku" | "gmail" | "drive";
+  category:
+    | "system"
+    | "ui"
+    | "comms"
+    | "productivity"
+    | "files"
+    | "media"
+    | "shizuku"
+    | "gmail"
+    | "drive"
+    | "gcal"
+    | "gcontacts"
+    | "gtasks"
+    | "gdocs"
+    | "gsheets"
+    | "gslides"
+    | "youtube";
   risky: boolean;
   inputSchema: JsonSchema;
 }
@@ -1581,6 +1597,482 @@ export const DEFAULT_TOOLS: ToolDefinition[] = [
         account: { type: "string" },
         dryRun: { type: "boolean", default: true },
       },
+    },
+  },
+
+  // ---- GOOGLE CALENDAR (v2.0.0) ----
+  {
+    name: "gcal_calendars_list",
+    description: "List all Google Calendars for the account.",
+    category: "gcal",
+    risky: false,
+    inputSchema: { type: "object", properties: { account: { type: "string" } } },
+  },
+  {
+    name: "gcal_events_list",
+    description: "List Google Calendar events (supports timeMin/timeMax ISO strings, query q, calendarId).",
+    category: "gcal",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        calendarId: { type: "string", default: "primary" },
+        timeMin: { type: "string" },
+        timeMax: { type: "string" },
+        q: { type: "string" },
+        maxResults: { type: "number", minimum: 1, maximum: 100, default: 25 },
+      },
+    },
+  },
+  {
+    name: "gcal_event_create",
+    description: "Create a Google Calendar event (ISO datetime or YYYY-MM-DD for all-day).",
+    category: "gcal",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        calendarId: { type: "string", default: "primary" },
+        summary: { type: "string" },
+        start: { type: "string" },
+        end: { type: "string" },
+        timeZone: { type: "string" },
+        description: { type: "string" },
+        location: { type: "string" },
+        attendees: { type: "array", items: { type: "string" } },
+      },
+      required: ["summary", "start", "end"],
+    },
+  },
+  {
+    name: "gcal_event_update",
+    description: "Update an existing Google Calendar event.",
+    category: "gcal",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        calendarId: { type: "string", default: "primary" },
+        eventId: { type: "string" },
+        summary: { type: "string" },
+        start: { type: "string" },
+        end: { type: "string" },
+        timeZone: { type: "string" },
+        description: { type: "string" },
+        location: { type: "string" },
+      },
+      required: ["eventId"],
+    },
+  },
+  {
+    name: "gcal_event_delete",
+    description: "Delete a Google Calendar event.",
+    category: "gcal",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        calendarId: { type: "string", default: "primary" },
+        eventId: { type: "string" },
+      },
+      required: ["eventId"],
+    },
+  },
+  {
+    name: "gcal_freebusy",
+    description: "Check free/busy intervals across Google Calendars.",
+    category: "gcal",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        timeMin: { type: "string" },
+        timeMax: { type: "string" },
+        calendarIds: { type: "array", items: { type: "string" } },
+      },
+      required: ["timeMin", "timeMax"],
+    },
+  },
+
+  // ---- GOOGLE CONTACTS (PEOPLE API, v2.0.0) ----
+  {
+    name: "gcontacts_list",
+    description: "List Google Contacts (People API).",
+    category: "gcontacts",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        pageSize: { type: "number", minimum: 1, maximum: 200, default: 50 },
+        pageToken: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "gcontacts_search",
+    description: "Search Google Contacts by name, phone, or email.",
+    category: "gcontacts",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        query: { type: "string" },
+        pageSize: { type: "number", minimum: 1, maximum: 30, default: 15 },
+      },
+      required: ["query"],
+    },
+  },
+  {
+    name: "gcontacts_create",
+    description: "Create a Google Contact.",
+    category: "gcontacts",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        givenName: { type: "string" },
+        familyName: { type: "string" },
+        phone: { type: "string" },
+        email: { type: "string" },
+        organization: { type: "string" },
+        notes: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "gcontacts_update",
+    description: "Update a Google Contact by resourceName.",
+    category: "gcontacts",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        resourceName: { type: "string" },
+        givenName: { type: "string" },
+        familyName: { type: "string" },
+        phone: { type: "string" },
+        email: { type: "string" },
+      },
+      required: ["resourceName"],
+    },
+  },
+  {
+    name: "gcontacts_delete",
+    description: "Delete a Google Contact by resourceName.",
+    category: "gcontacts",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        resourceName: { type: "string" },
+      },
+      required: ["resourceName"],
+    },
+  },
+
+  // ---- GOOGLE TASKS (v2.0.0) ----
+  {
+    name: "gtasks_lists",
+    description: "List Google Tasks lists.",
+    category: "gtasks",
+    risky: false,
+    inputSchema: { type: "object", properties: { account: { type: "string" } } },
+  },
+  {
+    name: "gtasks_list",
+    description: "List tasks inside a Google Task list.",
+    category: "gtasks",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        tasklistId: { type: "string", default: "@default" },
+        showCompleted: { type: "boolean", default: false },
+        maxResults: { type: "number", minimum: 1, maximum: 100, default: 50 },
+      },
+    },
+  },
+  {
+    name: "gtasks_create",
+    description: "Create a Google Task.",
+    category: "gtasks",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        tasklistId: { type: "string", default: "@default" },
+        title: { type: "string" },
+        notes: { type: "string" },
+        due: { type: "string", description: "RFC 3339 timestamp." },
+      },
+      required: ["title"],
+    },
+  },
+  {
+    name: "gtasks_update",
+    description: "Update or complete a Google Task (status: 'needsAction' or 'completed').",
+    category: "gtasks",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        tasklistId: { type: "string", default: "@default" },
+        taskId: { type: "string" },
+        title: { type: "string" },
+        notes: { type: "string" },
+        due: { type: "string" },
+        status: { type: "string", enum: ["needsAction", "completed"] },
+      },
+      required: ["taskId"],
+    },
+  },
+  {
+    name: "gtasks_delete",
+    description: "Delete a Google Task.",
+    category: "gtasks",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        tasklistId: { type: "string", default: "@default" },
+        taskId: { type: "string" },
+      },
+      required: ["taskId"],
+    },
+  },
+
+  // ---- GOOGLE DOCS (v2.0.0) ----
+  {
+    name: "gdocs_create",
+    description: "Create a Google Doc (with optional initial text).",
+    category: "gdocs",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        title: { type: "string" },
+        text: { type: "string" },
+      },
+      required: ["title"],
+    },
+  },
+  {
+    name: "gdocs_read",
+    description: "Read extracted text from a Google Doc.",
+    category: "gdocs",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        documentId: { type: "string" },
+      },
+      required: ["documentId"],
+    },
+  },
+  {
+    name: "gdocs_append",
+    description: "Append text to the end of a Google Doc.",
+    category: "gdocs",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        documentId: { type: "string" },
+        text: { type: "string" },
+      },
+      required: ["documentId", "text"],
+    },
+  },
+
+  // ---- GOOGLE SHEETS (v2.0.0) ----
+  {
+    name: "gsheets_create",
+    description: "Create a Google Sheet (with optional sheet tab names).",
+    category: "gsheets",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        title: { type: "string" },
+        sheetNames: { type: "array", items: { type: "string" } },
+      },
+      required: ["title"],
+    },
+  },
+  {
+    name: "gsheets_info",
+    description: "Get Google Sheet title, URL, and tab names/dimensions.",
+    category: "gsheets",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        spreadsheetId: { type: "string" },
+      },
+      required: ["spreadsheetId"],
+    },
+  },
+  {
+    name: "gsheets_read",
+    description: "Read cell values from a Google Sheet range (e.g. 'Sheet1!A1:D20').",
+    category: "gsheets",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        spreadsheetId: { type: "string" },
+        range: { type: "string" },
+      },
+      required: ["spreadsheetId", "range"],
+    },
+  },
+  {
+    name: "gsheets_write",
+    description: "Write/overwrite cell values in a Google Sheet range.",
+    category: "gsheets",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        spreadsheetId: { type: "string" },
+        range: { type: "string" },
+        values: { type: "array", items: { type: "array" } },
+      },
+      required: ["spreadsheetId", "range", "values"],
+    },
+  },
+  {
+    name: "gsheets_append",
+    description: "Append rows to a Google Sheet.",
+    category: "gsheets",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        spreadsheetId: { type: "string" },
+        range: { type: "string" },
+        values: { type: "array", items: { type: "array" } },
+      },
+      required: ["spreadsheetId", "range", "values"],
+    },
+  },
+
+  // ---- GOOGLE SLIDES (v2.0.0) ----
+  {
+    name: "gslides_create",
+    description: "Create a Google Slides presentation.",
+    category: "gslides",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        title: { type: "string" },
+      },
+      required: ["title"],
+    },
+  },
+  {
+    name: "gslides_read",
+    description: "Read extracted text per slide from a Google Slides presentation.",
+    category: "gslides",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        presentationId: { type: "string" },
+      },
+      required: ["presentationId"],
+    },
+  },
+  {
+    name: "gslides_add_slide",
+    description: "Add a new title+body slide to a Google Slides presentation.",
+    category: "gslides",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        presentationId: { type: "string" },
+        title: { type: "string" },
+        body: { type: "string" },
+      },
+      required: ["presentationId"],
+    },
+  },
+
+  // ---- YOUTUBE (v2.0.0) ----
+  {
+    name: "youtube_channel",
+    description: "Get the connected Google account's YouTube channel info and statistics.",
+    category: "youtube",
+    risky: false,
+    inputSchema: { type: "object", properties: { account: { type: "string" } } },
+  },
+  {
+    name: "youtube_playlists",
+    description: "List YouTube playlists on the connected account.",
+    category: "youtube",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        maxResults: { type: "number", minimum: 1, maximum: 50, default: 25 },
+      },
+    },
+  },
+  {
+    name: "youtube_subscriptions",
+    description: "List YouTube subscriptions on the connected account.",
+    category: "youtube",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        maxResults: { type: "number", minimum: 1, maximum: 50, default: 25 },
+      },
+    },
+  },
+  {
+    name: "youtube_search",
+    description: "Search YouTube videos, channels, or playlists.",
+    category: "youtube",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string" },
+        q: { type: "string" },
+        type: { type: "string", enum: ["video", "channel", "playlist"], default: "video" },
+        maxResults: { type: "number", minimum: 1, maximum: 25, default: 10 },
+      },
+      required: ["q"],
     },
   },
 ];

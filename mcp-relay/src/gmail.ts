@@ -11,6 +11,13 @@ export const GMAIL_SCOPES = [
   "https://mail.google.com/",
   "https://www.googleapis.com/auth/gmail.settings.basic",
   "https://www.googleapis.com/auth/drive",
+  "https://www.googleapis.com/auth/calendar",
+  "https://www.googleapis.com/auth/contacts",
+  "https://www.googleapis.com/auth/tasks",
+  "https://www.googleapis.com/auth/documents",
+  "https://www.googleapis.com/auth/spreadsheets",
+  "https://www.googleapis.com/auth/presentations",
+  "https://www.googleapis.com/auth/youtube",
 ].join(" ");
 
 export interface StoredGmailAccount {
@@ -86,14 +93,28 @@ export class GmailManager {
   }
 
   listAccountsPublic() {
-    return this.accounts.map((a) => ({
-      email: a.email,
-      alias: a.alias,
-      isDefault: a.isDefault,
-      addedAt: a.addedAt,
-      hasDriveScope: Boolean(a.scopes?.includes("drive")),
-      tokenCached: Boolean(a.accessToken && (a.expiresAt ?? 0) > Date.now() + 60_000),
-    }));
+    return this.accounts.map((a) => {
+      const s = a.scopes ?? "";
+      return {
+        email: a.email,
+        alias: a.alias,
+        isDefault: a.isDefault,
+        addedAt: a.addedAt,
+        hasDriveScope: s.includes("drive"),
+        services: {
+          gmail: s.includes("mail.google.com") || s.includes("gmail"),
+          drive: s.includes("auth/drive"),
+          calendar: s.includes("auth/calendar"),
+          contacts: s.includes("auth/contacts"),
+          tasks: s.includes("auth/tasks"),
+          docs: s.includes("auth/documents"),
+          sheets: s.includes("auth/spreadsheets"),
+          slides: s.includes("auth/presentations"),
+          youtube: s.includes("auth/youtube"),
+        },
+        tokenCached: Boolean(a.accessToken && (a.expiresAt ?? 0) > Date.now() + 60_000),
+      };
+    });
   }
 
   createAuthUrl(alias = ""): string {

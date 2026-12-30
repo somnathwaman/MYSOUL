@@ -1,4 +1,4 @@
-# MYSOUL MCP Tool Reference (112 Tools)
+# MYSOUL MCP Tool Reference (143 Tools)
 
 All tools are exposed over both:
 * **MCP Streamable HTTP:** `POST /mcp`
@@ -118,3 +118,34 @@ All tools are exposed over both:
 | drive | `drive_permission_delete` | ✓ | Revoke sharing permission |
 | drive | `drive_shared_drives` | | List Shared Drives (Team Drives) |
 | drive | `drive_empty_trash` | ✓ | Preview or empty Drive Trash (`dryRun: true` default) |
+| gcal | `gcal_calendars_list` | | List all Google Calendars |
+| gcal | `gcal_events_list` | | List upcoming/date-range calendar events |
+| gcal | `gcal_event_create` | | Create event (ISO datetime or all-day `YYYY-MM-DD`, attendees) |
+| gcal | `gcal_event_update` | | Update existing event |
+| gcal | `gcal_event_delete` | ✓ | Delete event |
+| gcal | `gcal_freebusy` | | Check free/busy slots across calendars |
+| gcontacts | `gcontacts_list` | | List Google Contacts |
+| gcontacts | `gcontacts_search` | | Search Google Contacts by name/phone/email |
+| gcontacts | `gcontacts_create` | | Create Google Contact |
+| gcontacts | `gcontacts_update` | | Update Google Contact |
+| gcontacts | `gcontacts_delete` | ✓ | Delete Google Contact |
+| gtasks | `gtasks_lists` | | List Google Task lists |
+| gtasks | `gtasks_list` | | List tasks inside a list |
+| gtasks | `gtasks_create` | | Create Google Task |
+| gtasks | `gtasks_update` | | Update/complete Google Task |
+| gtasks | `gtasks_delete` | ✓ | Delete Google Task |
+| gdocs | `gdocs_create` | | Create Google Doc (with optional initial text) |
+| gdocs | `gdocs_read` | | Read extracted text from Google Doc |
+| gdocs | `gdocs_append` | | Append text to Google Doc |
+| gsheets | `gsheets_create` | | Create Google Sheet (optional tabs) |
+| gsheets | `gsheets_info` | | Sheet metadata & tab dimensions |
+| gsheets | `gsheets_read` | | Read cell range values |
+| gsheets | `gsheets_write` | | Write/overwrite cell range values |
+| gsheets | `gsheets_append` | | Append rows to sheet |
+| gslides | `gslides_create` | | Create Google Slides presentation |
+| gslides | `gslides_read` | | Read text per slide |
+| gslides | `gslides_add_slide` | | Add title+body slide |
+| youtube | `youtube_channel` | | Connected YouTube channel info & stats |
+| youtube | `youtube_playlists` | | List YouTube playlists |
+| youtube | `youtube_subscriptions` | | List YouTube subscriptions |
+| youtube | `youtube_search` | | Search YouTube videos/channels/playlists |
