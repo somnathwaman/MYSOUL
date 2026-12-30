@@ -66,7 +66,7 @@ export function renderDashboardHtml(): string {
   <header>
     <div class="brand">
       <span>MYSOUL</span>
-      <span class="tag">v3.0.0</span>
+      <span class="tag">v3.1.0</span>
       <span id="statusPill" class="pill err">Offline</span>
     </div>
     <div class="row">
@@ -251,10 +251,10 @@ export function renderDashboardHtml(): string {
 
   <div id="tabTelegram" class="single-col hidden">
     <div class="card">
-      <h2><span>Telegram Bot & Gemini Free AI</span><span class="pill" id="tgPill">—</span></h2>
+      <h2><span>Telegram Bot & Multi-Provider AI Pool</span><span class="pill" id="tgPill">—</span></h2>
       <div class="grid-2" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));margin-bottom:12px">
         <div class="metric"><div class="k">Bot Status</div><div class="v" id="tgBot">—</div></div>
-        <div class="metric"><div class="k">Gemini Model</div><div class="v" id="tgGemini">—</div></div>
+        <div class="metric"><div class="k">AI Pool / Active Model</div><div class="v" id="tgGemini">—</div></div>
         <div class="metric"><div class="k">DB / Memories / Tx</div><div class="v" id="tgDb">—</div></div>
         <div class="metric"><div class="k">Last Drive Backup</div><div class="v" id="tgBackup">—</div></div>
       </div>
@@ -677,7 +677,7 @@ async function refreshTelegram() {
     $('tgPill').textContent = tg.running ? ('Online @' + (tg.botUsername || 'bot')) : (tg.configured ? 'Stopped' : 'Not configured');
     $('tgPill').className = 'pill ' + (tg.running ? 'ok' : '');
     $('tgBot').textContent = tg.running ? ('Locked (' + tg.lockedToUserIds + ' ID)') : 'Set TELEGRAM_BOT_TOKEN';
-    $('tgGemini').textContent = gm.configured ? (gm.model + (gm.rateLimited ? ' (429)' : '')) : 'Not configured';
+    $('tgGemini').textContent = gm.configured ? ((gm.totalSlots || 1) + ' slot(s) · ' + (gm.model || 'ready') + (gm.rateLimited ? ' (cooldown)' : '')) : 'Not configured';
     $('tgDb').textContent = (db.dbSizeKb || 0) + ' KB · ' + (db.memories || 0) + ' / ' + (db.transactions || 0);
     $('tgBackup').textContent = db.lastBackupFile || 'Never';
     $('tgReadOnly').checked = Boolean(tg.readOnly);

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PhoneBridge, ToolResultPayload } from "./bridge.js";
 import type { MySoulDB } from "./db.js";
 import type { FinanceManager } from "./finance.js";
-import type { GeminiClient } from "./gemini.js";
+import type { AiRouter } from "./ai_router.js";
 import type { GmailManager } from "./gmail.js";
 import type { GoogleServicesManager } from "./google_services.js";
 import type { MemoryManager } from "./memory.js";
@@ -73,7 +73,7 @@ export class TelegramBot {
       vault: PrivateVault;
       memory: MemoryManager;
       finance: FinanceManager;
-      gemini: GeminiClient;
+      gemini: AiRouter;
       gmail: GmailManager;
       gsvc: GoogleServicesManager;
       yt: YouTubeManager;
@@ -561,9 +561,31 @@ export class TelegramBot {
           break;
         }
 
+        case "/ai": {
+          if (arg) {
+            const mode = this.deps.gemini.setPreferredMode(arg);
+            await this.sendMessage(chatId, `🤖 AI provider preference set to: ${mode}`);
+          }
+          const st = this.deps.gemini.getStatus();
+          const lines = (st.providers ?? []).map(
+            (p) => `• ${p.label} (${p.model}) — ${p.coolingDown ? `cooldown ${p.retryInSec}s` : "ready"} · ok=${p.successCount} err=${p.errorCount}`,
+          );
+          await this.sendMessage(
+            chatId,
+            [
+              `🤖 Multi-Provider AI Pool (preferred: ${st.preferred})`,
+              ...(lines.length ? lines : ["No AI keys configured yet."]),
+              "",
+              "Switch: /ai auto | openrouter | groq | custom | gemini",
+              "Multiple keys supported in VPS .env via OPENROUTER_API_KEYS, GROQ_API_KEYS, GEMINI_API_KEY.",
+            ].join("\n"),
+          );
+          break;
+        }
+
         case "/reset":
           this.deps.store.clearChat(chatId);
-          await this.sendMessage(chatId, "Cleared recent Gemini chat context (saved memories untouched).");
+          await this.sendMessage(chatId, "Cleared recent AI chat context (saved memories untouched).");
           break;
 
         case "/status": {
@@ -573,12 +595,12 @@ export class TelegramBot {
           await this.sendMessage(
             chatId,
             [
-              "📡 MYSOUL Status (v3.0.0)",
+              "📡 MYSOUL Status (v3.1.0)",
               `Phone: ${ph.connected ? "ONLINE" : "OFFLINE"} · Tools: ${ph.toolCount}`,
               `Google accounts: ${this.deps.gmail.listAccountsPublic().length}`,
               `DB: ${db.dbSizeKb} KB · Memories: ${db.memories} · Tx: ${db.transactions} · Bills: ${db.bills} · Vault: ${db.vaultItems}`,
               `Last backup: ${db.lastBackupFile ?? "never"}`,
-              `Gemini: ${gm.configured ? gm.model : "not configured"}${gm.rateLimited ? ` (429 cooldown ${gm.retryInSec}s)` : ""}`,
+              `AI Pool: ${gm.configured ? `${gm.totalSlots} slot(s) · ${gm.lastProvider ?? "ready"} (${gm.model})` : "not configured"}${gm.rateLimited ? ` (cooldown ${gm.retryInSec}s)` : ""}`,
               `Read-Only Mode: ${this.isReadOnly() ? "ON" : "OFF"}`,
             ].join("\n"),
           );

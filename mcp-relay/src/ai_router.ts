@@ -1,0 +1,531 @@
+import { sanitizeForAi, type MySoulDB } from "./db.js";
+import type { ToolDefinition } from "./tools.js";
+import type { ToolResultPayload } from "./bridge.js";
+import { GeminiClient, type GeminiTurnResult, type PendingConfirmation } from "./gemini.js";
+
+const PRIORITY_PREFIXES = [
+  "memory_",
+  "finance_",
+  "db_backup_now",
+  "telegram_send_briefing",
+  "gmail_search",
+  "gmail_read",
+  "gmail_send",
+  "gmail_profile",
+  "gcal_events_list",
+  "gcal_event_create",
+  "gtasks_",
+  "drive_search",
+  "drive_about",
+  "youtube_channel",
+  "youtube_videos_list",
+  "youtube_comments_list",
+  "youtube_analytics_report",
+  "youtube_top_videos",
+  "device_info",
+  "sms_list",
+  "sms_stats",
+  "notifications_list",
+  "app_launch",
+  "ui_open_screen",
+];
+
+interface ProviderSlot {
+  id: string;
+  provider: "openrouter" | "groq" | "custom" | "gemini";
+  label: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  cooldownUntil: number;
+  lastError: string;
+  lastUsedAt: number;
+  successCount: number;
+  errorCount: number;
+}
+
+interface OpenAiToolCall {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+}
+
+interface OpenAiMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string | null;
+  tool_calls?: OpenAiToolCall[];
+  tool_call_id?: string;
+}
+
+function buildSystemPrompt(): string {
+  const ist = new Date(Date.now() + 5.5 * 3_600_000).toISOString().replace("T", " ").slice(0, 16);
+  return [
+    "You are MYSOUL, the user's personal AI companion running on their private Oracle VPS.",
+    `Current local time (IST): ${ist}.`,
+    "You can call MYSOUL tools for Personal Memory (memory_*), Finance & Life Admin (finance_*, db_backup_now), Google Workspace (gmail_*, drive_*, gcal_*, gcontacts_*, gtasks_*, gdocs_*, gsheets_*, gslides_*), YouTube (youtube_*), and the user's spare Android phone (when online).",
+    "Rules:",
+    "- Keep replies concise, practical, and friendly (user is in India, INR ₹, IST timezone). Reply in English or Marathi matching the user's language.",
+    "- When the user shares lasting personal preferences, goals, video ideas, reminders, or facts worth remembering, call memory_save cleanly (never save OTPs, CVVs, passwords, or full card numbers).",
+    "- When the user asks to recall something they told you earlier, call memory_search first.",
+    "- Never ask for or repeat full credit card numbers, CVVs, or OTPs. Private documents live only in Telegram's local /vault command.",
+    "- Finance scans are strictly read-only and manual (omwaman1@gmail.com + Android SMS).",
+    "- If a tool requires confirmation, clearly summarize what is waiting for the user to tap Confirm.",
+  ].join("\n");
+}
+
+function parseKeyList(single?: string, multi?: string): string[] {
+  const combined = [single ?? "", multi ?? ""].join(",");
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of combined.split(/[\s,;]+/)) {
+    const k = part.trim();
+    if (k && !seen.has(k)) {
+      seen.add(k);
+      out.push(k);
+    }
+  }
+  return out;
+}
+
+function sanitizeSchemaForOpenAi(schema: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    type: schema.type ?? "object",
+    properties: schema.properties && typeof schema.properties === "object" ? schema.properties : {},
+  };
+  if (Array.isArray(schema.required) && schema.required.length > 0) out.required = schema.required;
+  return out;
+}
+
+/**
+ * Multi-provider AI Router with automatic key rotation & failover.
+ * Supports:
+ *   - OpenRouter (OPENROUTER_API_KEY / OPENROUTER_API_KEYS, default model: openrouter/free)
+ *   - Groq (GROQ_API_KEY / GROQ_API_KEYS, default model: llama-3.3-70b-versatile)
+ *   - Any OpenAI-compatible endpoint (CUSTOM_AI_BASE_URL, CUSTOM_AI_API_KEY, CUSTOM_AI_MODEL)
+ *   - Google Gemini (GEMINI_API_KEY, handles voice notes natively!)
+ */
+export class AiRouter {
+  private readonly slots: ProviderSlot[] = [];
+  private readonly geminiFallback: GeminiClient;
+  private lastProviderUsed = "";
+  private lastModelUsed = "";
+
+  constructor(private readonly store: MySoulDB) {
+    this.geminiFallback = new GeminiClient(store);
+
+    const siteUrl = `https://${(process.env.VPS_DOMAIN ?? "137.23.45.234.sslip.io").trim()}`;
+    void siteUrl;
+
+    // 1. OpenRouter (supports multiple keys & comma-separated models)
+    const orKeys = parseKeyList(process.env.OPENROUTER_API_KEY, process.env.OPENROUTER_API_KEYS);
+    const orModels = parseKeyList(process.env.OPENROUTER_MODEL || "openrouter/free", process.env.OPENROUTER_MODELS);
+    orKeys.forEach((key, idx) => {
+      const model = orModels[idx % orModels.length] || "openrouter/free";
+      this.slots.push({
+        id: `openrouter-${idx + 1}`,
+        provider: "openrouter",
+        label: `OpenRouter #${idx + 1}`,
+        baseUrl: "https://openrouter.ai/api/v1/chat/completions",
+        apiKey: key,
+        model,
+        cooldownUntil: 0,
+        lastError: "",
+        lastUsedAt: 0,
+        successCount: 0,
+        errorCount: 0,
+      });
+    });
+
+    // 2. Groq (ultra-fast free open-source models)
+    const groqKeys = parseKeyList(process.env.GROQ_API_KEY, process.env.GROQ_API_KEYS);
+    const groqModel = (process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile").trim();
+    groqKeys.forEach((key, idx) => {
+      this.slots.push({
+        id: `groq-${idx + 1}`,
+        provider: "groq",
+        label: `Groq #${idx + 1}`,
+        baseUrl: "https://api.groq.com/openai/v1/chat/completions",
+        apiKey: key,
+        model: groqModel,
+        cooldownUntil: 0,
+        lastError: "",
+        lastUsedAt: 0,
+        successCount: 0,
+        errorCount: 0,
+      });
+    });
+
+    // 3. Optional custom OpenAI-compatible endpoint (e.g., Cerebras, Together, DeepSeek, Ollama)
+    const customUrl = (process.env.CUSTOM_AI_BASE_URL ?? "").trim().replace(/\/+$/, "");
+    const customKeys = parseKeyList(process.env.CUSTOM_AI_API_KEY, process.env.CUSTOM_AI_API_KEYS);
+    const customModel = (process.env.CUSTOM_AI_MODEL ?? "llama3.2").trim();
+    if (customUrl && (customKeys.length > 0 || customUrl.includes("localhost") || customUrl.includes("127.0.0.1") || customUrl.includes("ollama"))) {
+      const keys = customKeys.length > 0 ? customKeys : ["local"];
+      keys.forEach((key, idx) => {
+        this.slots.push({
+          id: `custom-${idx + 1}`,
+          provider: "custom",
+          label: `Custom #${idx + 1}`,
+          baseUrl: customUrl.endsWith("/chat/completions") ? customUrl : `${customUrl}/chat/completions`,
+          apiKey: key,
+          model: customModel,
+          cooldownUntil: 0,
+          lastError: "",
+          lastUsedAt: 0,
+          successCount: 0,
+          errorCount: 0,
+        });
+      });
+    }
+
+    // 4. Gemini (native voice/audio support + text/tools fallback)
+    if (this.geminiFallback.isConfigured()) {
+      this.slots.push({
+        id: "gemini-1",
+        provider: "gemini",
+        label: "Gemini #1",
+        baseUrl: "https://generativelanguage.googleapis.com",
+        apiKey: "configured",
+        model: this.geminiFallback.getStatus().model,
+        cooldownUntil: 0,
+        lastError: "",
+        lastUsedAt: 0,
+        successCount: 0,
+        errorCount: 0,
+      });
+    }
+  }
+
+  isConfigured(): boolean {
+    return this.slots.length > 0;
+  }
+
+  getPreferredMode(): string {
+    return this.store.getSetting("ai_provider_pref", "auto");
+  }
+
+  setPreferredMode(mode: string): string {
+    const allowed = new Set(["auto", "openrouter", "groq", "custom", "gemini"]);
+    const clean = mode.trim().toLowerCase();
+    const final = allowed.has(clean) ? clean : "auto";
+    this.store.setSetting("ai_provider_pref", final);
+    return final;
+  }
+
+  getStatus() {
+    const now = Date.now();
+    const active = this.slots.find((s) => s.cooldownUntil <= now);
+    const gm = this.geminiFallback.getStatus();
+    return {
+      configured: this.isConfigured(),
+      preferred: this.getPreferredMode(),
+      model: this.lastModelUsed || active?.model || (gm.configured ? gm.model : "not configured"),
+      lastProvider: this.lastProviderUsed || active?.label || null,
+      totalSlots: this.slots.length,
+      rateLimited: this.slots.length > 0 && this.slots.every((s) => s.cooldownUntil > now),
+      retryInSec: this.slots.length > 0 && this.slots.every((s) => s.cooldownUntil > now)
+        ? Math.max(1, Math.ceil((Math.min(...this.slots.map((s) => s.cooldownUntil)) - now) / 1000))
+        : 0,
+      lastError: this.slots.find((s) => s.lastError)?.lastError || gm.lastError || null,
+      providers: this.slots.map((s) => ({
+        id: s.id,
+        provider: s.provider,
+        label: s.label,
+        model: s.model,
+        coolingDown: s.cooldownUntil > now,
+        retryInSec: s.cooldownUntil > now ? Math.ceil((s.cooldownUntil - now) / 1000) : 0,
+        successCount: s.successCount,
+        errorCount: s.errorCount,
+        lastError: s.lastError || null,
+      })),
+    };
+  }
+
+  private orderedSlots(): ProviderSlot[] {
+    const pref = this.getPreferredMode();
+    const now = Date.now();
+    const ready = this.slots.filter((s) => s.cooldownUntil <= now);
+    const pool = ready.length > 0 ? ready : [];
+    if (pref === "auto") return pool;
+    return [
+      ...pool.filter((s) => s.provider === pref),
+      ...pool.filter((s) => s.provider !== pref),
+    ];
+  }
+
+  private selectTools(allTools: ToolDefinition[]): ToolDefinition[] {
+    return allTools.filter((t) => PRIORITY_PREFIXES.some((p) => t.name === p || t.name.startsWith(p)));
+  }
+
+  async chat(opts: {
+    chatId: string;
+    userText?: string;
+    audio?: { base64: string; mimeType: string };
+    tools: ToolDefinition[];
+    executeTool: (name: string, args: Record<string, unknown>) => Promise<ToolResultPayload>;
+    isReadOnly: () => boolean;
+    needsConfirmation: (tool: ToolDefinition | undefined, name: string) => boolean;
+  }): Promise<GeminiTurnResult & { provider?: string; model?: string }> {
+    if (!this.isConfigured()) {
+      return {
+        reply: "No AI API keys configured yet (set OPENROUTER_API_KEY, GROQ_API_KEY, or GEMINI_API_KEY in VPS .env). Direct commands (/spend, /bills, /scan, /remember, /search, /vault, /brief) still work!",
+        fallback: true,
+        pendingConfirmations: [],
+        toolsExecuted: [],
+      };
+    }
+
+    // Voice notes require Gemini multimodal audio support
+    if (opts.audio) {
+      if (this.geminiFallback.isConfigured()) {
+        const res = await this.geminiFallback.chat(opts);
+        if (!res.fallback) {
+          this.lastProviderUsed = "Gemini #1";
+          this.lastModelUsed = this.geminiFallback.getStatus().model;
+        }
+        return { ...res, provider: "Gemini #1", model: this.geminiFallback.getStatus().model };
+      }
+      return {
+        reply: "Voice notes need GEMINI_API_KEY configured (OpenRouter free text models don't transcribe audio). Please send a text message or add GEMINI_API_KEY in VPS .env!",
+        fallback: true,
+        pendingConfirmations: [],
+        toolsExecuted: [],
+      };
+    }
+
+    const slots = this.orderedSlots();
+    if (slots.length === 0) {
+      const waitSec = Math.max(1, Math.ceil((Math.min(...this.slots.map((s) => s.cooldownUntil)) - Date.now()) / 1000));
+      return {
+        reply: `All ${this.slots.length} AI provider key(s) are temporarily cooling down (~${waitSec}s). Direct commands (/spend, /bills, /scan, /remember, /search, /vault, /brief) work anytime!`,
+        fallback: true,
+        rateLimited: true,
+        pendingConfirmations: [],
+        toolsExecuted: [],
+      };
+    }
+
+    const errors: string[] = [];
+    for (const slot of slots) {
+      if (slot.provider === "gemini") {
+        const res = await this.geminiFallback.chat(opts);
+        if (!res.fallback) {
+          slot.successCount++;
+          slot.lastError = "";
+          slot.lastUsedAt = Date.now();
+          this.lastProviderUsed = slot.label;
+          this.lastModelUsed = slot.model;
+          return { ...res, provider: slot.label, model: slot.model };
+        }
+        slot.errorCount++;
+        slot.cooldownUntil = Date.now() + (res.rateLimited ? 60_000 : 120_000);
+        slot.lastError = res.rateLimited ? "HTTP 429" : "Gemini error";
+        errors.push(`${slot.label}: ${slot.lastError}`);
+        continue;
+      }
+
+      try {
+        const res = await this.runOpenAiCompatible(slot, opts);
+        slot.successCount++;
+        slot.lastError = "";
+        slot.lastUsedAt = Date.now();
+        this.lastProviderUsed = slot.label;
+        this.lastModelUsed = res.model || slot.model;
+        return res;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        slot.errorCount++;
+        slot.lastError = msg.slice(0, 180);
+        const is429 = /\b429\b|rate limit|quota/i.test(msg);
+        const isAuth = /\b(401|402|403)\b|invalid.*key|credits/i.test(msg);
+        slot.cooldownUntil = Date.now() + (isAuth ? 300_000 : is429 ? 60_000 : 30_000);
+        errors.push(`${slot.label}: ${msg.slice(0, 80)}`);
+      }
+    }
+
+    return {
+      reply: `All AI providers failed temporarily (${errors.join(" | ")}). Direct commands (/spend, /bills, /scan, /remember, /search, /vault, /brief) still work!`,
+      fallback: true,
+      pendingConfirmations: [],
+      toolsExecuted: [],
+    };
+  }
+
+  private async runOpenAiCompatible(
+    slot: ProviderSlot,
+    opts: {
+      chatId: string;
+      userText?: string;
+      tools: ToolDefinition[];
+      executeTool: (name: string, args: Record<string, unknown>) => Promise<ToolResultPayload>;
+      isReadOnly: () => boolean;
+      needsConfirmation: (tool: ToolDefinition | undefined, name: string) => boolean;
+    },
+  ): Promise<GeminiTurnResult & { provider: string; model: string }> {
+    const san = sanitizeForAi(opts.userText?.trim() ?? "");
+    const redactedWarning = san.redacted;
+    const history = this.store.getRecentChat(opts.chatId, 8);
+    const messages: OpenAiMessage[] = [
+      { role: "system", content: buildSystemPrompt() },
+      ...history.map((h) => ({
+        role: (h.role === "model" ? "assistant" : "user") as "user" | "assistant",
+        content: h.text,
+      })),
+      { role: "user", content: san.text },
+    ];
+
+    const exposed = this.selectTools(opts.tools);
+    const toolMap = new Map(exposed.map((t) => [t.name, t]));
+    let toolsPayload = exposed.map((t) => ({
+      type: "function",
+      function: {
+        name: t.name,
+        description: t.description.slice(0, 200),
+        parameters: sanitizeSchemaForOpenAi(t.inputSchema),
+      },
+    }));
+
+    const pendingConfirmations: PendingConfirmation[] = [];
+    const toolsExecuted: string[] = [];
+    let actualModel = slot.model;
+    let toolsEnabled = toolsPayload.length > 0;
+
+    for (let round = 0; round < 5; round++) {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${slot.apiKey}`,
+      };
+      if (slot.provider === "openrouter") {
+        headers["HTTP-Referer"] = `https://${(process.env.VPS_DOMAIN ?? "137.23.45.234.sslip.io").trim()}`;
+        headers["X-Title"] = "MYSOUL Personal Companion";
+      }
+
+      const body: Record<string, unknown> = {
+        model: slot.model,
+        messages,
+        temperature: 0.4,
+        max_tokens: 1024,
+        ...(toolsEnabled ? { tools: toolsPayload, tool_choice: "auto" } : {}),
+      };
+
+      let res = await fetch(slot.baseUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+
+      // Some free OpenRouter models don't support tool calling -> gracefully retry without tools!
+      if (!res.ok && toolsEnabled && (res.status === 400 || res.status === 404)) {
+        const errBody = await res.text();
+        if (/tool|function|support/i.test(errBody)) {
+          toolsEnabled = false;
+          delete body.tools;
+          delete body.tool_choice;
+          res = await fetch(slot.baseUrl, {
+            method: "POST",
+            headers,
+            body: JSON.stringify(body),
+          });
+        } else {
+          throw new Error(`HTTP ${res.status}: ${errBody.slice(0, 200)}`);
+        }
+      }
+
+      if (!res.ok) {
+        const errText = (await res.text()).slice(0, 220);
+        throw new Error(`HTTP ${res.status}: ${errText}`);
+      }
+
+      const json = (await res.json()) as {
+        model?: string;
+        choices?: Array<{
+          message?: {
+            role?: string;
+            content?: string | null;
+            tool_calls?: OpenAiToolCall[];
+          };
+        }>;
+      };
+      if (json.model) actualModel = json.model;
+
+      const msg = json.choices?.[0]?.message;
+      const calls = msg?.tool_calls ?? [];
+
+      if (calls.length === 0) {
+        const reply = (msg?.content ?? "").trim() || "Done.";
+        this.store.appendChat(opts.chatId, "user", san.text);
+        this.store.appendChat(opts.chatId, "model", reply);
+        return {
+          reply: redactedWarning ? `⚠️ Sensitive card/CVV/PIN digits were redacted before sending to AI.\n\n${reply}` : reply,
+          redactedWarning,
+          pendingConfirmations,
+          toolsExecuted,
+          provider: slot.label,
+          model: actualModel,
+        };
+      }
+
+      messages.push({
+        role: "assistant",
+        content: msg?.content ?? null,
+        tool_calls: calls,
+      });
+
+      for (const call of calls) {
+        const name = call.function?.name ?? "";
+        let args: Record<string, unknown> = {};
+        try {
+          args = call.function?.arguments ? (JSON.parse(call.function.arguments) as Record<string, unknown>) : {};
+        } catch {
+          args = {};
+        }
+        const def = toolMap.get(name);
+
+        if (opts.isReadOnly() && (def?.risky || name.startsWith("gmail_send") || name.includes("delete") || name.includes("create"))) {
+          messages.push({
+            role: "tool",
+            tool_call_id: call.id,
+            content: JSON.stringify({ blocked: true, reason: "Telegram Read-Only Mode is ON (/readonly off to enable actions)." }),
+          });
+          continue;
+        }
+
+        if (opts.needsConfirmation(def, name)) {
+          pendingConfirmations.push({
+            toolName: name,
+            args,
+            reason: `Requires confirmation before running ${name}`,
+          });
+          messages.push({
+            role: "tool",
+            tool_call_id: call.id,
+            content: JSON.stringify({ pendingConfirmation: true, message: "Waiting for user to tap Confirm button in Telegram." }),
+          });
+          continue;
+        }
+
+        const out = await opts.executeTool(name, args);
+        toolsExecuted.push(name);
+        const text = out.ok
+          ? (out.content?.find((b) => b.type === "text")?.text ?? "ok").slice(0, 5000)
+          : `Error: ${out.error ?? "failed"}`;
+        messages.push({
+          role: "tool",
+          tool_call_id: call.id,
+          content: JSON.stringify({ ok: out.ok, result: sanitizeForAi(text).text }),
+        });
+      }
+    }
+
+    return {
+      reply: pendingConfirmations.length > 0
+        ? "Please tap Confirm or Cancel below for the requested action(s)."
+        : "Reached tool-call limit for this turn. Ask again to continue.",
+      redactedWarning,
+      pendingConfirmations,
+      toolsExecuted,
+      provider: slot.label,
+      model: actualModel,
+    };
+  }
+}

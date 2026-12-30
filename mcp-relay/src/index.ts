@@ -16,7 +16,7 @@ import { MySoulDB } from "./db.js";
 import { PrivateVault } from "./vault.js";
 import { MemoryManager } from "./memory.js";
 import { FinanceManager } from "./finance.js";
-import { GeminiClient } from "./gemini.js";
+import { AiRouter } from "./ai_router.js";
 import { TelegramBot } from "./telegram.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -35,7 +35,7 @@ const db = new MySoulDB({ apiKey: API_KEY });
 const vault = new PrivateVault(db);
 const memory = new MemoryManager(db);
 const finance = new FinanceManager(db, gmail, bridge);
-const gemini = new GeminiClient(db);
+const gemini = new AiRouter(db);
 const app = express();
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: "15mb" }));
@@ -165,7 +165,7 @@ telegram = new TelegramBot({
 
 function createMcpServer(): Server {
   const server = new Server(
-    { name: "mysoul-android-companion", version: "3.0.0" },
+    { name: "mysoul-android-companion", version: "3.1.0" },
     { capabilities: { tools: {} } },
   );
 
@@ -216,10 +216,12 @@ function createMcpServer(): Server {
 app.get("/health", (_req, res) => {
   res.json({
     ok: true,
-    version: "3.0.0",
+    version: "3.1.0",
     phoneConnected: bridge.isConnected(),
     gmailAccounts: gmail.listAccountsPublic().length,
     telegramRunning: telegram.getStatus().running,
+    aiConfigured: gemini.isConfigured(),
+    aiSlots: gemini.getStatus().totalSlots,
     geminiConfigured: gemini.isConfigured(),
     uptimeSec: Math.round(process.uptime()),
   });
@@ -547,13 +549,13 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`[mysoul-relay] v3.0.0 listening on http://0.0.0.0:${PORT}`);
+  console.log(`[mysoul-relay] v3.1.0 listening on http://0.0.0.0:${PORT}`);
   console.log(`  MCP endpoint : POST /mcp (${bridge.getTools().length} tools)`);
   console.log(`  REST API     : GET /api/tools, POST /api/tools/:name`);
   console.log(`  Phone WS     : GET /ws/phone`);
   console.log(`  Google OAuth : ${gmail.isConfigured() ? "CONFIGURED" : "NOT CONFIGURED"} (${gmail.listAccountsPublic().length} accounts — All Google Services + YouTube Studio/Analytics)`);
   console.log(`  SQLite DB    : ${db.dbPath} (FTS5 + AES-256-GCM Vault)`);
-  console.log(`  Gemini AI    : ${gemini.isConfigured() ? `CONFIGURED (${gemini.getStatus().model})` : "NOT CONFIGURED"}`);
+  console.log(`  AI Router    : ${gemini.isConfigured() ? `${gemini.getStatus().totalSlots} slot(s) (${gemini.getStatus().providers.map((p) => `${p.label}:${p.model}`).join(", ")})` : "NOT CONFIGURED"}`);
   console.log(`  Dashboard    : GET /dashboard`);
   telegram.start();
 });
