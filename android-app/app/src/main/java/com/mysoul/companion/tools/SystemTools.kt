@@ -98,6 +98,7 @@ object SystemTools {
             put("notificationsEnabled", MySoulNotificationListener.connected.value)
             put("allFilesAccess", Environment.isExternalStorageManager())
             put("writeSettingsAllowed", Settings.System.canWrite(context))
+            put("isDefaultSmsApp", CommsTools.isDefaultSmsApp(context))
             put("shizukuAvailable", ShizukuTools.isAvailable())
         }
         return ToolOutcome.Text(info.toString(2))

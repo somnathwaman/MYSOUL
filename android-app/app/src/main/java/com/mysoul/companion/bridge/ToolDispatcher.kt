@@ -5,6 +5,9 @@ import com.mysoul.companion.MySoulApp
 import com.mysoul.companion.data.AuditRecord
 import com.mysoul.companion.tools.AutomationTools
 import com.mysoul.companion.tools.CommsTools
+import com.mysoul.companion.tools.ContactsCalendarTools
+import com.mysoul.companion.tools.DeviceIntelTools
+import com.mysoul.companion.tools.FileProTools
 import com.mysoul.companion.tools.FileTools
 import com.mysoul.companion.tools.MediaTools
 import com.mysoul.companion.tools.ProductivityTools
@@ -117,7 +120,10 @@ object ToolDispatcher {
         "notifications_list" -> CommsTools.notificationsList(args)
         "notifications_reply" -> CommsTools.notificationsReply(args)
         "notifications_dismiss" -> CommsTools.notificationsDismiss(args)
+        "sms_status" -> CommsTools.smsStatus(context)
         "sms_list" -> CommsTools.smsList(context, args)
+        "sms_delete" -> CommsTools.smsDelete(context, args)
+        "sms_mark_read" -> CommsTools.smsMarkRead(context, args)
         "sms_send" -> CommsTools.smsSend(context, args)
         "call_log_list" -> CommsTools.callLogList(context, args)
         "call_make" -> CommsTools.callMake(context, args)
@@ -159,6 +165,36 @@ object ToolDispatcher {
         "open_intent" -> AutomationTools.openIntent(context, args)
         "ui_batch" -> AutomationTools.uiBatch(context, args)
         "ui_scroll_select" -> AutomationTools.uiScrollSelect(context, args)
+
+        // Contacts, Call Log & Calendar Write/Delete (v1.3.0)
+        "contacts_create" -> ContactsCalendarTools.contactsCreate(context, args)
+        "contacts_update" -> ContactsCalendarTools.contactsUpdate(context, args)
+        "contacts_delete" -> ContactsCalendarTools.contactsDelete(context, args)
+        "call_log_delete" -> ContactsCalendarTools.callLogDelete(context, args)
+        "calendar_update" -> ContactsCalendarTools.calendarUpdate(context, args)
+        "calendar_delete" -> ContactsCalendarTools.calendarDelete(context, args)
+
+        // Pro File Manager (v1.3.0)
+        "files_move" -> FileProTools.move(args)
+        "files_copy" -> FileProTools.copy(args)
+        "files_mkdir" -> FileProTools.mkdir(args)
+        "files_info" -> FileProTools.info(args)
+        "files_zip" -> FileProTools.zip(args)
+        "files_unzip" -> FileProTools.unzip(args)
+        "files_duplicates" -> FileProTools.findDuplicates(args)
+        "media_scan" -> FileProTools.mediaScan(context, args)
+
+        // Device Intelligence, Network, Bluetooth, Sensors, Media & Share (v1.3.0)
+        "usage_stats" -> DeviceIntelTools.usageStats(context, args)
+        "network_info" -> DeviceIntelTools.networkInfo(context)
+        "bluetooth_list" -> DeviceIntelTools.bluetoothList(context)
+        "panel_open" -> DeviceIntelTools.panelOpen(context, args)
+        "sensors_read" -> DeviceIntelTools.sensorsRead(context, args)
+        "battery_detail" -> DeviceIntelTools.batteryDetail(context)
+        "media_control" -> DeviceIntelTools.mediaControl(context, args)
+        "notification_post" -> DeviceIntelTools.notificationPost(context, args)
+        "share_content" -> DeviceIntelTools.shareContent(context, args)
+        "url_open" -> DeviceIntelTools.urlOpen(context, args)
 
         else -> throw IllegalArgumentException("Unknown tool: $name")
     }

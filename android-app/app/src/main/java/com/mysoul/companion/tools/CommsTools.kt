@@ -1,5 +1,6 @@
 package com.mysoul.companion.tools
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -12,6 +13,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object CommsTools {
+    fun isDefaultSmsApp(context: Context): Boolean {
+        return runCatching { Telephony.Sms.getDefaultSmsPackage(context) == context.packageName }.getOrDefault(false)
+    }
+
     private fun requireNotifListener(): MySoulNotificationListener {
         return MySoulNotificationListener.instance
             ?: throw IllegalStateException("Notification Listener is not enabled. Enable 'MYSOUL Notifications' in Permissions tab.")
@@ -43,6 +48,42 @@ object CommsTools {
         return ToolOutcome.Text("Notification(s) dismissed")
     }
 
+    fun smsStatus(context: Context): ToolOutcome {
+        var total = 0
+        var inbox = 0
+        var sent = 0
+        var unread = 0
+        val threads = mutableSetOf<Long>()
+        context.contentResolver.query(
+            Telephony.Sms.CONTENT_URI,
+            arrayOf(Telephony.Sms.TYPE, Telephony.Sms.READ, Telephony.Sms.THREAD_ID),
+            null,
+            null,
+            null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                total++
+                when (c.getInt(0)) {
+                    Telephony.Sms.MESSAGE_TYPE_INBOX -> inbox++
+                    Telephony.Sms.MESSAGE_TYPE_SENT -> sent++
+                }
+                if (c.getInt(1) == 0) unread++
+                threads.add(c.getLong(2))
+            }
+        } ?: throw IllegalStateException("Unable to read SMS (check READ_SMS permission)")
+
+        val out = JSONObject().apply {
+            put("isDefaultSmsApp", isDefaultSmsApp(context))
+            put("currentDefaultSmsPackage", Telephony.Sms.getDefaultSmsPackage(context) ?: "")
+            put("totalCount", total)
+            put("inboxCount", inbox)
+            put("sentCount", sent)
+            put("unreadCount", unread)
+            put("threadCount", threads.size)
+        }
+        return ToolOutcome.Text(out.toString(2))
+    }
+
     fun smsList(context: Context, args: JSONObject): ToolOutcome {
         val box = args.optString("box", "inbox").lowercase()
         val uri = when (box) {
@@ -52,22 +93,40 @@ object CommsTools {
         }
         val query = args.optString("query").trim().lowercase()
         val sender = args.optString("sender").trim().lowercase()
-        val limit = args.optInt("limit", 20).coerceIn(1, 100)
+        val threadFilter = if (args.has("threadId")) args.optLong("threadId", -1L) else -1L
+        val limit = args.optInt("limit", 20).coerceIn(1, 500)
+        val offset = args.optInt("offset", 0).coerceAtLeast(0)
 
         val out = JSONArray()
+        var matched = 0
         context.contentResolver.query(
             uri,
-            arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE),
+            arrayOf(
+                Telephony.Sms._ID,
+                Telephony.Sms.THREAD_ID,
+                Telephony.Sms.ADDRESS,
+                Telephony.Sms.BODY,
+                Telephony.Sms.DATE,
+                Telephony.Sms.TYPE,
+                Telephony.Sms.READ,
+            ),
             null,
             null,
             "${Telephony.Sms.DATE} DESC",
         )?.use { c ->
             while (c.moveToNext() && out.length() < limit) {
-                val addr = c.getString(1).orEmpty()
-                val body = c.getString(2).orEmpty()
+                val tid = c.getLong(1)
+                val addr = c.getString(2).orEmpty()
+                val body = c.getString(3).orEmpty()
+                if (threadFilter >= 0L && tid != threadFilter) continue
                 if (sender.isNotEmpty() && !addr.lowercase().contains(sender)) continue
                 if (query.isNotEmpty() && !body.lowercase().contains(query) && !addr.lowercase().contains(query)) continue
-                val type = when (c.getInt(4)) {
+                if (matched < offset) {
+                    matched++
+                    continue
+                }
+                matched++
+                val type = when (c.getInt(5)) {
                     Telephony.Sms.MESSAGE_TYPE_INBOX -> "inbox"
                     Telephony.Sms.MESSAGE_TYPE_SENT -> "sent"
                     else -> "other"
@@ -75,16 +134,150 @@ object CommsTools {
                 out.put(
                     JSONObject().apply {
                         put("id", c.getLong(0))
+                        put("threadId", tid)
                         put("address", addr)
                         put("body", body)
-                        put("timestamp", c.getLong(3))
+                        put("timestamp", c.getLong(4))
                         put("type", type)
+                        put("read", c.getInt(6) == 1)
                     },
                 )
             }
         } ?: throw IllegalStateException("Unable to read SMS (check READ_SMS permission)")
 
         return ToolOutcome.Text(out.toString(2))
+    }
+
+    fun smsDelete(context: Context, args: JSONObject): ToolOutcome {
+        val defaultOk = isDefaultSmsApp(context)
+        val dryRun = args.optBoolean("dryRun", true)
+        if (!dryRun && !defaultOk) {
+            throw IllegalStateException(
+                "MYSOUL is not the Default SMS app. Open MYSOUL -> Perms -> Temporary Default SMS App to enable native delete, then switch back when done.",
+            )
+        }
+
+        val idSet = mutableSetOf<Long>()
+        args.optJSONArray("ids")?.let { arr ->
+            for (i in 0 until arr.length()) idSet.add(arr.optLong(i))
+        }
+        val threadSet = mutableSetOf<Long>()
+        args.optJSONArray("threadIds")?.let { arr ->
+            for (i in 0 until arr.length()) threadSet.add(arr.optLong(i))
+        }
+        val senderFilter = args.optString("sender").trim().lowercase()
+        val olderThanDays = if (args.has("olderThanDays")) args.optDouble("olderThanDays", -1.0) else -1.0
+        val cutoffMs = if (olderThanDays > 0.0) {
+            System.currentTimeMillis() - (olderThanDays * 86_400_000.0).toLong()
+        } else {
+            -1L
+        }
+
+        if (idSet.isEmpty() && threadSet.isEmpty() && senderFilter.isEmpty() && cutoffMs <= 0L) {
+            throw IllegalArgumentException("Provide at least one filter: ids, threadIds, sender, or olderThanDays")
+        }
+
+        val matchingIds = mutableListOf<Long>()
+        val senderCounts = linkedMapOf<String, Int>()
+        context.contentResolver.query(
+            Telephony.Sms.CONTENT_URI,
+            arrayOf(Telephony.Sms._ID, Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.DATE),
+            null,
+            null,
+            "${Telephony.Sms.DATE} DESC",
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val tid = c.getLong(1)
+                val addr = c.getString(2).orEmpty()
+                val date = c.getLong(3)
+
+                var match = true
+                if (idSet.isNotEmpty()) match = match && idSet.contains(id)
+                if (threadSet.isNotEmpty()) match = match && threadSet.contains(tid)
+                if (senderFilter.isNotEmpty()) match = match && addr.lowercase().contains(senderFilter)
+                if (cutoffMs > 0L) match = match && date < cutoffMs
+
+                if (match) {
+                    matchingIds.add(id)
+                    senderCounts[addr] = (senderCounts[addr] ?: 0) + 1
+                }
+            }
+        } ?: throw IllegalStateException("Unable to query SMS")
+
+        if (dryRun) {
+            val topSenders = JSONObject()
+            senderCounts.entries.sortedByDescending { it.value }.take(20).forEach { (k, v) ->
+                topSenders.put(k.ifBlank { "(unknown)" }, v)
+            }
+            return ToolOutcome.Text(
+                JSONObject().apply {
+                    put("dryRun", true)
+                    put("isDefaultSmsApp", defaultOk)
+                    put("matchedCount", matchingIds.size)
+                    put("sampleIds", JSONArray(matchingIds.take(25)))
+                    put("senders", topSenders)
+                }.toString(2),
+            )
+        }
+
+        var deleted = 0
+        for (chunk in matchingIds.chunked(100)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            val argsArr = chunk.map { it.toString() }.toTypedArray()
+            deleted += context.contentResolver.delete(
+                Telephony.Sms.CONTENT_URI,
+                "${Telephony.Sms._ID} IN ($placeholders)",
+                argsArr,
+            )
+        }
+        return ToolOutcome.Text(
+            JSONObject().apply {
+                put("dryRun", false)
+                put("matchedCount", matchingIds.size)
+                put("deletedCount", deleted)
+            }.toString(2),
+        )
+    }
+
+    fun smsMarkRead(context: Context, args: JSONObject): ToolOutcome {
+        if (!isDefaultSmsApp(context)) {
+            throw IllegalStateException(
+                "MYSOUL is not the Default SMS app. Enable Temporary Default SMS App in MYSOUL -> Perms first.",
+            )
+        }
+        val values = ContentValues().apply {
+            put(Telephony.Sms.READ, 1)
+            put(Telephony.Sms.SEEN, 1)
+        }
+        val updated = when {
+            args.optBoolean("allUnread", false) -> {
+                context.contentResolver.update(Telephony.Sms.CONTENT_URI, values, "${Telephony.Sms.READ} = 0", null)
+            }
+            args.has("threadId") -> {
+                val tid = args.optLong("threadId")
+                context.contentResolver.update(
+                    Telephony.Sms.CONTENT_URI,
+                    values,
+                    "${Telephony.Sms.THREAD_ID} = ?",
+                    arrayOf(tid.toString()),
+                )
+            }
+            args.has("ids") -> {
+                val arr = args.optJSONArray("ids") ?: JSONArray()
+                val ids = (0 until arr.length()).map { arr.optLong(it).toString() }
+                if (ids.isEmpty()) throw IllegalArgumentException("ids array is empty")
+                val placeholders = ids.joinToString(",") { "?" }
+                context.contentResolver.update(
+                    Telephony.Sms.CONTENT_URI,
+                    values,
+                    "${Telephony.Sms._ID} IN ($placeholders)",
+                    ids.toTypedArray(),
+                )
+            }
+            else -> throw IllegalArgumentException("Provide ids, threadId, or allUnread=true")
+        }
+        return ToolOutcome.Text(JSONObject().put("updatedCount", updated).toString(2))
     }
 
     @Suppress("DEPRECATION")

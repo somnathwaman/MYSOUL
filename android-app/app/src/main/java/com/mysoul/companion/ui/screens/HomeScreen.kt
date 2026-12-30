@@ -252,7 +252,7 @@ fun HomeScreen(onOpenConnection: () -> Unit, onOpenPermissions: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("DEEP CONTROL STATUS (v1.1.0)", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text("DEEP CONTROL STATUS (v1.3.0)", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 ServiceRow("Accessibility UI & Screenshots", accConnected)
                 ServiceRow("Notification Listener", notifConnected)
                 ServiceRow("Shizuku Non-Root Shell", ShizukuTools.isAvailable())

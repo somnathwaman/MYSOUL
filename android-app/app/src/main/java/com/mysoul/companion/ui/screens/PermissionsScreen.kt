@@ -2,14 +2,18 @@ package com.mysoul.companion.ui.screens
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AppOpsManager
 import android.app.NotificationManager
+import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
+import com.mysoul.companion.tools.CommsTools
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -75,8 +79,13 @@ fun PermissionsScreen(onRequestRuntimePermissions: () -> Unit) {
         add(Manifest.permission.READ_CALL_LOG)
         add(Manifest.permission.CALL_PHONE)
         add(Manifest.permission.READ_CONTACTS)
+        add(Manifest.permission.WRITE_CONTACTS)
+        add(Manifest.permission.WRITE_CALL_LOG)
         add(Manifest.permission.READ_CALENDAR)
         add(Manifest.permission.WRITE_CALENDAR)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             add(Manifest.permission.POST_NOTIFICATIONS)
             add(Manifest.permission.READ_MEDIA_IMAGES)
@@ -172,6 +181,50 @@ fun PermissionsScreen(onRequestRuntimePermissions: () -> Unit) {
             actionLabel = "Allow",
             onAction = {
                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            },
+        )
+
+        val isDefaultSms = CommsTools.isDefaultSmsApp(context)
+        PermCard(
+            title = "Temporary Default SMS App",
+            desc = if (isDefaultSms) {
+                "ACTIVE — native sms_delete & sms_mark_read unlocked. Switch back in Default Apps when done."
+            } else {
+                "Optional: temporarily make MYSOUL the default SMS app to natively delete/mark-read SMS (incoming SMS are saved safely)."
+            },
+            ok = isDefaultSms,
+            actionLabel = "Set Default",
+            onAction = {
+                val rm = context.getSystemService(RoleManager::class.java)
+                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_SMS)) {
+                    runCatching {
+                        context.startActivity(rm.createRequestRoleIntent(RoleManager.ROLE_SMS))
+                    }.onFailure {
+                        context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                    }
+                } else {
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                }
+            },
+        )
+        if (isDefaultSms) {
+            OutlinedButton(
+                onClick = { context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Switch Back to Samsung / Google Messages") }
+        }
+
+        val appOps = context.getSystemService(AppOpsManager::class.java)
+        val usageOk = runCatching {
+            appOps?.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
+        }.getOrDefault(false)
+        PermCard(
+            title = "Usage Stats Access",
+            desc = "Enables usage_stats (screen time, most-used apps, and idle apps for deep sleep).",
+            ok = usageOk,
+            actionLabel = "Open Settings",
+            onAction = {
+                context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             },
         )
 

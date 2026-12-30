@@ -268,8 +268,15 @@ export const DEFAULT_TOOLS: ToolDefinition[] = [
     },
   },
   {
+    name: "sms_status",
+    description: "Check whether MYSOUL is currently the Default SMS app (needed for native delete/mark-read) plus total, inbox, sent, unread, and thread counts.",
+    category: "comms",
+    risky: false,
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
     name: "sms_list",
-    description: "Read or search SMS messages from inbox/sent/all.",
+    description: "Read or search SMS messages with full pagination (up to 500 per page via limit + offset).",
     category: "comms",
     risky: false,
     inputSchema: {
@@ -278,7 +285,39 @@ export const DEFAULT_TOOLS: ToolDefinition[] = [
         box: { type: "string", enum: ["inbox", "sent", "all"], default: "inbox" },
         query: { type: "string" },
         sender: { type: "string" },
-        limit: { type: "number", minimum: 1, maximum: 100, default: 20 },
+        threadId: { type: "number" },
+        limit: { type: "number", minimum: 1, maximum: 500, default: 20 },
+        offset: { type: "number", minimum: 0, default: 0 },
+      },
+    },
+  },
+  {
+    name: "sms_delete",
+    description: "Natively delete SMS messages by ids, threadIds, sender substring, or olderThanDays (requires MYSOUL as Temporary Default SMS app). Defaults to dryRun=true to preview matches first.",
+    category: "comms",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        ids: { type: "array", items: { type: "number" } },
+        threadIds: { type: "array", items: { type: "number" } },
+        sender: { type: "string" },
+        olderThanDays: { type: "number", minimum: 0.1 },
+        dryRun: { type: "boolean", default: true },
+      },
+    },
+  },
+  {
+    name: "sms_mark_read",
+    description: "Mark SMS messages as read by ids, threadId, or allUnread=true (requires MYSOUL as Temporary Default SMS app).",
+    category: "comms",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        ids: { type: "array", items: { type: "number" } },
+        threadId: { type: "number" },
+        allUnread: { type: "boolean", default: false },
       },
     },
   },
@@ -716,6 +755,318 @@ export const DEFAULT_TOOLS: ToolDefinition[] = [
         confirmText: { type: "string", description: "Optional button text to tap after selecting items (e.g. 'Add')." },
       },
       required: ["targets"],
+    },
+  },
+
+  // ---- CONTACTS, CALL LOG & CALENDAR WRITE/DELETE (v1.3.0) ----
+  {
+    name: "contacts_create",
+    description: "Create a new contact on the phone.",
+    category: "productivity",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        phone: { type: "string" },
+        email: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "contacts_update",
+    description: "Update an existing contact's name or phone by contactId or matchName.",
+    category: "productivity",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        contactId: { type: "number" },
+        matchName: { type: "string" },
+        name: { type: "string" },
+        phone: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "contacts_delete",
+    description: "Delete a contact by contactId or matchName.",
+    category: "productivity",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        contactId: { type: "number" },
+        matchName: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "call_log_delete",
+    description: "Delete call log entries by ids, number substring, or olderThanDays (defaults to dryRun=true).",
+    category: "comms",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        ids: { type: "array", items: { type: "number" } },
+        number: { type: "string" },
+        olderThanDays: { type: "number", minimum: 0.1 },
+        dryRun: { type: "boolean", default: true },
+      },
+    },
+  },
+  {
+    name: "calendar_update",
+    description: "Update an existing calendar event by id.",
+    category: "productivity",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "number" },
+        title: { type: "string" },
+        description: { type: "string" },
+        location: { type: "string" },
+        startMs: { type: "number" },
+        endMs: { type: "number" },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "calendar_delete",
+    description: "Delete a calendar event by id.",
+    category: "productivity",
+    risky: true,
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "number" } },
+      required: ["id"],
+    },
+  },
+
+  // ---- PRO FILE MANAGER (v1.3.0) ----
+  {
+    name: "files_move",
+    description: "Move or rename a file or folder.",
+    category: "files",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { src: { type: "string" }, dest: { type: "string" } },
+      required: ["src", "dest"],
+    },
+  },
+  {
+    name: "files_copy",
+    description: "Copy a file or folder.",
+    category: "files",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        src: { type: "string" },
+        dest: { type: "string" },
+        overwrite: { type: "boolean", default: false },
+      },
+      required: ["src", "dest"],
+    },
+  },
+  {
+    name: "files_mkdir",
+    description: "Create a directory (including parent directories).",
+    category: "files",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { path: { type: "string" } },
+      required: ["path"],
+    },
+  },
+  {
+    name: "files_info",
+    description: "Get file metadata (size, mimeType, modifiedMs, permissions) and optional SHA-256 checksum.",
+    category: "files",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        checksum: { type: "boolean", default: false },
+      },
+      required: ["path"],
+    },
+  },
+  {
+    name: "files_zip",
+    description: "Compress one or more files/folders into a ZIP archive.",
+    category: "files",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        sources: { type: "array", items: { type: "string" } },
+        destZip: { type: "string" },
+      },
+      required: ["sources", "destZip"],
+    },
+  },
+  {
+    name: "files_unzip",
+    description: "Extract a ZIP archive into a destination directory.",
+    category: "files",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        zipPath: { type: "string" },
+        destDir: { type: "string" },
+      },
+      required: ["zipPath", "destDir"],
+    },
+  },
+  {
+    name: "files_duplicates",
+    description: "Scan storage for duplicate files (by size + head/tail SHA-256 hash) to find wasted space.",
+    category: "files",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        root: { type: "string", default: "/storage/emulated/0" },
+        minSizeBytes: { type: "number", default: 102400 },
+        maxResults: { type: "number", minimum: 1, maximum: 100, default: 25 },
+      },
+    },
+  },
+  {
+    name: "media_scan",
+    description: "Refresh Android MediaStore index for specified file paths so gallery/music updates immediately.",
+    category: "files",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { paths: { type: "array", items: { type: "string" } } },
+      required: ["paths"],
+    },
+  },
+
+  // ---- DEVICE INTELLIGENCE, NETWORK, BLUETOOTH, SENSORS, MEDIA & SHARE (v1.3.0) ----
+  {
+    name: "usage_stats",
+    description: "Get app screen time and last-used stats (requires Usage Stats Access in MYSOUL -> Perms).",
+    category: "system",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        days: { type: "number", minimum: 1, maximum: 30, default: 7 },
+        limit: { type: "number", minimum: 1, maximum: 100, default: 25 },
+      },
+    },
+  },
+  {
+    name: "network_info",
+    description: "Get detailed network status: Wi-Fi SSID, RSSI, link speed, IPv4 addresses, cellular carrier, VPN, data saver.",
+    category: "system",
+    risky: false,
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "bluetooth_list",
+    description: "List paired Bluetooth devices and adapter status (requires BLUETOOTH_CONNECT).",
+    category: "system",
+    risky: false,
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "panel_open",
+    description: "Open a floating Android Settings panel (internet, wifi, nfc, or volume).",
+    category: "system",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        panel: { type: "string", enum: ["internet", "wifi", "nfc", "volume"], default: "internet" },
+      },
+    },
+  },
+  {
+    name: "sensors_read",
+    description: "Read hardware sensors (all, light, proximity, accelerometer, gyroscope, magnetic, step_counter).",
+    category: "system",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        sensor: {
+          type: "string",
+          enum: ["all", "light", "proximity", "accelerometer", "gyroscope", "magnetic", "step_counter"],
+          default: "all",
+        },
+      },
+    },
+  },
+  {
+    name: "battery_detail",
+    description: "Get detailed battery info: health, voltage mV, current uA, charge counter uAh, technology, plug type, cycle count (Android 14+).",
+    category: "system",
+    risky: false,
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "media_control",
+    description: "Control active media playback (play, pause, play_pause, next, previous, stop).",
+    category: "media",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        command: { type: "string", enum: ["play", "pause", "play_pause", "next", "previous", "stop"] },
+      },
+      required: ["command"],
+    },
+  },
+  {
+    name: "notification_post",
+    description: "Post a custom notification/alert directly on the phone.",
+    category: "comms",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", default: "MYSOUL" },
+        body: { type: "string" },
+        priority: { type: "string", enum: ["default", "high"], default: "default" },
+      },
+      required: ["body"],
+    },
+  },
+  {
+    name: "share_content",
+    description: "Open Android share sheet for text or a device file (uses FileProvider safely).",
+    category: "productivity",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string" },
+        filePath: { type: "string" },
+        mimeType: { type: "string" },
+        title: { type: "string", default: "Share via" },
+      },
+    },
+  },
+  {
+    name: "url_open",
+    description: "Open any URL or deep-link (https://, tel:, mailto:, geo:, app scheme) in its default handler.",
+    category: "system",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: { url: { type: "string" } },
+      required: ["url"],
     },
   },
 ];

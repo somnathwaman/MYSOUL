@@ -1,4 +1,4 @@
-# MYSOUL MCP Tool Reference (51 Tools)
+# MYSOUL MCP Tool Reference (78 Tools)
 
 All tools are exposed over both:
 * **MCP Streamable HTTP:** `POST /mcp`
@@ -25,7 +25,10 @@ All tools are exposed over both:
 | comms | `notifications_list` | | List active and cached notifications |
 | comms | `notifications_reply` | ✓ | Inline reply to notification via `RemoteInput` |
 | comms | `notifications_dismiss` | | Dismiss one notification by `key` or `all: true` |
-| comms | `sms_list` | | Search/list inbox, sent, or all SMS |
+| comms | `sms_status` | | Default SMS role check + total/inbox/sent/unread/thread counts |
+| comms | `sms_list` | | Search/list inbox, sent, or all SMS (`limit` up to 500 + `offset` pagination) |
+| comms | `sms_delete` | ✓ | Native SMS delete by `ids`, `threadIds`, `sender`, `olderThanDays` (default `dryRun: true`; needs Temporary Default SMS) |
+| comms | `sms_mark_read` | | Mark SMS as read by `ids`, `threadId`, or `allUnread: true` (needs Temporary Default SMS) |
 | comms | `sms_send` | ✓ | Send SMS message |
 | comms | `call_log_list` | | List recent call history |
 | comms | `call_make` | ✓ | Make a phone call or open dialer (`dialOnly: true`) |
@@ -57,3 +60,27 @@ All tools are exposed over both:
 | system | `open_intent` | | Launch any exported Android Intent directly (`action`, `packageName`, `className`, `dataUri`, `extras`) |
 | ui | `ui_batch` | | Execute multi-step UI macro locally on-device in 1 single API call |
 | ui | `ui_scroll_select` | | Scroll a list, multi-select matching items, optionally tap confirm button in 1 call |
+| productivity | `contacts_create` | | Create a new contact (`name`, `phone`, `email`) |
+| productivity | `contacts_update` | | Update contact name or phone (`contactId` or `matchName`) |
+| productivity | `contacts_delete` | ✓ | Delete a contact (`contactId` or `matchName`) |
+| comms | `call_log_delete` | ✓ | Delete call log entries (`ids`, `number`, `olderThanDays`, default `dryRun: true`) |
+| productivity | `calendar_update` | | Update calendar event fields by `id` |
+| productivity | `calendar_delete` | ✓ | Delete calendar event by `id` |
+| files | `files_move` | | Move or rename file/folder |
+| files | `files_copy` | | Copy file/folder |
+| files | `files_mkdir` | | Create directory (including parents) |
+| files | `files_info` | | File metadata + MIME + optional SHA-256 checksum |
+| files | `files_zip` | | Compress files/folders into ZIP |
+| files | `files_unzip` | | Extract ZIP safely (blocks path traversal) |
+| files | `files_duplicates` | | Find duplicate files wasting storage (size + head/tail SHA-256) |
+| files | `media_scan` | | Refresh MediaStore index for paths |
+| system | `usage_stats` | | App screen time & last-used stats (needs Usage Stats Access) |
+| system | `network_info` | | Wi‑Fi SSID, RSSI, link speed, IPv4, carrier, VPN, data saver |
+| system | `bluetooth_list` | | Paired Bluetooth devices & adapter state |
+| system | `panel_open` | | Floating Android Settings panel (`internet`, `wifi`, `nfc`, `volume`) |
+| system | `sensors_read` | | Light, proximity, accel, gyro, compass, step counter |
+| system | `battery_detail` | | Health, voltage, current uA, charge counter, technology, cycles |
+| media | `media_control` | | `play`, `pause`, `play_pause`, `next`, `previous`, `stop` |
+| comms | `notification_post` | | Post a custom notification/alert on phone |
+| productivity | `share_content` | | Open Android share sheet for text/file (via `FileProvider`) |
+| system | `url_open` | | Open any URL or deep-link in default handler |
