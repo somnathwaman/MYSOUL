@@ -27,6 +27,7 @@ services:
       - "443:443"
     environment:
       - VPS_DOMAIN=${VPS_DOMAIN}
+      - CADDY_DOMAINS=${CADDY_DOMAINS:-${VPS_DOMAIN}}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

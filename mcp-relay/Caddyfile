@@ -1,4 +1,4 @@
-{$VPS_DOMAIN} {
+{$CADDY_DOMAINS} {
     encode gzip
     reverse_proxy mcp-relay:8787 {
         flush_interval -1

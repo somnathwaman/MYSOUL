@@ -1,5 +1,5 @@
 import http from "node:http";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import express, { type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
 import { WebSocketServer } from "ws";
@@ -21,6 +21,11 @@ import { TelegramBot } from "./telegram.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const API_KEY = (process.env.API_KEY ?? "").trim();
+const DASHBOARD_PASSWORD = (process.env.DASHBOARD_PASSWORD ?? "").trim();
+const DASHBOARD_SESSION_TOKEN =
+  DASHBOARD_PASSWORD && API_KEY
+    ? createHmac("sha256", API_KEY).update(`mysoul-dash-session:${DASHBOARD_PASSWORD}`).digest("hex")
+    : "";
 
 if (!API_KEY) {
   console.warn("[warn] API_KEY is not set! Set API_KEY in environment before exposing publicly.");
@@ -82,7 +87,13 @@ function isAuthorized(req: Request | http.IncomingMessage): boolean {
   if (!API_KEY) return true;
   const tok = extractToken(req);
   if (!tok) return false;
-  return safeEqual(tok, API_KEY);
+  if (safeEqual(tok, API_KEY)) return true;
+  // Dashboard session cookie derived from DASHBOARD_PASSWORD (cookie-only, never accepted via Bearer/query)
+  const cookieTok = parseCookie(req.headers.cookie, "mysoul_token");
+  if (DASHBOARD_SESSION_TOKEN && cookieTok && safeEqual(cookieTok, DASHBOARD_SESSION_TOKEN)) {
+    return true;
+  }
+  return false;
 }
 
 function requireAuth(req: Request, res: Response, next: NextFunction): void {
@@ -235,15 +246,23 @@ app.get("/dashboard", (_req, res) => {
 });
 
 app.post("/api/dashboard/login", (req, res) => {
-  const token = typeof req.body?.token === "string" ? req.body.token.trim() : "";
-  if (API_KEY && !safeEqual(token, API_KEY)) {
-    res.status(401).json({ ok: false, error: "Invalid API key" });
+  const input =
+    typeof req.body?.token === "string"
+      ? req.body.token.trim()
+      : typeof req.body?.password === "string"
+        ? req.body.password.trim()
+        : "";
+  const isApiKey = Boolean(API_KEY) && safeEqual(input, API_KEY);
+  const isDashPw = Boolean(DASHBOARD_PASSWORD) && safeEqual(input, DASHBOARD_PASSWORD);
+  if (API_KEY && !isApiKey && !isDashPw) {
+    res.status(401).json({ ok: false, error: "Invalid password or API key" });
     return;
   }
+  const cookieVal = isDashPw && DASHBOARD_SESSION_TOKEN ? DASHBOARD_SESSION_TOKEN : input;
   const secure = req.secure || req.headers["x-forwarded-proto"] === "https";
   res.setHeader(
     "Set-Cookie",
-    `mysoul_token=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Strict${secure ? "; Secure" : ""}; Max-Age=604800`,
+    `mysoul_token=${encodeURIComponent(cookieVal)}; HttpOnly; Path=/; SameSite=Strict${secure ? "; Secure" : ""}; Max-Age=604800`,
   );
   res.json({ ok: true });
 });

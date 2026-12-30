@@ -53,9 +53,9 @@ export function renderDashboardHtml(): string {
 <body>
 <div id="loginView" class="login-box hidden">
   <h1 style="margin:0 0 6px;font-size:20px;">MYSOUL Relay</h1>
-  <p class="muted" style="margin:0 0 18px;">Enter your single relay API key to access status, screen capture, and tool runner.</p>
+  <p class="muted" style="margin:0 0 18px;">Enter your dashboard password or relay API key to access status, screen capture, and tool runner.</p>
   <form id="loginForm">
-    <input id="loginKey" type="password" placeholder="API Key" autocomplete="current-password" required />
+    <input id="loginKey" type="password" placeholder="Dashboard Password or API Key" autocomplete="current-password" required />
     <div style="height:12px"></div>
     <button class="btn" style="width:100%" type="submit">Unlock Dashboard</button>
     <p id="loginErr" class="muted" style="color:var(--err);margin-top:10px;"></p>
@@ -322,7 +322,7 @@ $('loginForm').addEventListener('submit', async (e) => {
       body: JSON.stringify({ token: $('loginKey').value.trim() }),
     });
     if (!res.ok) {
-      $('loginErr').textContent = 'Invalid API key.';
+      $('loginErr').textContent = 'Invalid password or API key.';
       return;
     }
     showApp();
