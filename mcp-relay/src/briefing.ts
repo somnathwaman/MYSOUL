@@ -504,7 +504,7 @@ export class BriefingEngine {
       systemPrompt,
       userPrompt,
       temperature: 0.1,
-      maxTokens: 1000,
+      maxTokens: 1800,
     });
 
     if (!aiRes.ok) {
@@ -707,7 +707,7 @@ export class BriefingEngine {
       systemPrompt,
       userPrompt: JSON.stringify(briefPayload),
       temperature: 0.25,
-      maxTokens: 1200,
+      maxTokens: 1800,
     });
 
     if (aiRes.ok && aiRes.text.trim()) {

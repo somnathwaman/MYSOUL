@@ -177,24 +177,29 @@ export class AiRouter {
       }
     }
 
-    // 2. Groq (ultra-fast free open-source models)
+    // 2. Groq (ultra-fast free open-source models; supports multiple keys & fallback models)
     const groqKeys = parseKeyList(process.env.GROQ_API_KEY, process.env.GROQ_API_KEYS);
-    const groqModel = (process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile").trim();
-    groqKeys.forEach((key, idx) => {
-      this.slots.push({
-        id: `groq-${idx + 1}`,
-        provider: "groq",
-        label: `Groq #${idx + 1}`,
-        baseUrl: "https://api.groq.com/openai/v1/chat/completions",
-        apiKey: key,
-        model: groqModel,
-        cooldownUntil: 0,
-        lastError: "",
-        lastUsedAt: 0,
-        successCount: 0,
-        errorCount: 0,
-      });
-    });
+    const groqModels = parseKeyList(process.env.GROQ_MODEL || "openai/gpt-oss-120b", process.env.GROQ_MODELS);
+    let groqIdx = 0;
+    for (const model of groqModels) {
+      for (const key of groqKeys) {
+        if (groqIdx >= 8) break;
+        groqIdx++;
+        this.slots.push({
+          id: `groq-${groqIdx}`,
+          provider: "groq",
+          label: `Groq #${groqIdx}`,
+          baseUrl: "https://api.groq.com/openai/v1/chat/completions",
+          apiKey: key,
+          model,
+          cooldownUntil: 0,
+          lastError: "",
+          lastUsedAt: 0,
+          successCount: 0,
+          errorCount: 0,
+        });
+      }
+    }
 
     // 3. Optional custom OpenAI-compatible endpoint (e.g., Cerebras, Together, DeepSeek, Ollama)
     const customUrl = (process.env.CUSTOM_AI_BASE_URL ?? "").trim().replace(/\/+$/, "");
@@ -377,9 +382,10 @@ export class AiRouter {
         const msg = err instanceof Error ? err.message : String(err);
         slot.errorCount++;
         slot.lastError = msg.slice(0, 180);
+        const isDaily429 = /per-day|daily.*limit|free_tier_daily/i.test(msg);
         const is429 = /\b429\b|rate limit|quota/i.test(msg);
         const isAuth = /\b(401|402|403)\b|invalid.*key|credits/i.test(msg);
-        slot.cooldownUntil = Date.now() + (isAuth ? 300_000 : is429 ? 60_000 : 30_000);
+        slot.cooldownUntil = Date.now() + (isDaily429 ? 900_000 : isAuth ? 300_000 : is429 ? 60_000 : 30_000);
         errors.push(`${slot.label}: ${msg.slice(0, 80)}`);
       }
     }
@@ -758,9 +764,10 @@ export class AiRouter {
         const msg = err instanceof Error ? err.message : String(err);
         slot.errorCount++;
         slot.lastError = msg.slice(0, 180);
+        const isDaily429 = /per-day|daily.*limit|free_tier_daily/i.test(msg);
         const is429 = /\b429\b|rate limit|quota/i.test(msg);
         const isAuth = /\b(401|402|403)\b|invalid.*key|credits/i.test(msg);
-        slot.cooldownUntil = Date.now() + (isAuth ? 300_000 : is429 ? 60_000 : 30_000);
+        slot.cooldownUntil = Date.now() + (isDaily429 ? 900_000 : isAuth ? 300_000 : is429 ? 60_000 : 30_000);
         errors.push(`${slot.label}: ${msg.slice(0, 80)}`);
       }
     }
