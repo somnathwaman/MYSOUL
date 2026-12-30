@@ -22,12 +22,21 @@ export interface PendingConfirmation {
   reason: string;
 }
 
+export interface PendingMediaItem {
+  kind: "photo" | "document";
+  base64: string;
+  mimeType: string;
+  filename: string;
+  caption?: string;
+}
+
 export interface GeminiTurnResult {
   reply: string;
   fallback?: boolean;
   rateLimited?: boolean;
   redactedWarning?: boolean;
   pendingConfirmations: PendingConfirmation[];
+  pendingMedia?: PendingMediaItem[];
   toolsExecuted: string[];
 }
 

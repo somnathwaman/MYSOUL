@@ -1,68 +1,209 @@
 import { sanitizeForAi, type MySoulDB } from "./db.js";
 import type { ToolDefinition } from "./tools.js";
 import type { ToolResultPayload } from "./bridge.js";
-import { GeminiClient, type GeminiTurnResult, type PendingConfirmation } from "./gemini.js";
+import { GeminiClient, type GeminiTurnResult, type PendingConfirmation, type PendingMediaItem } from "./gemini.js";
 
-const PRIORITY_PREFIXES = [
-  "memory_",
-  "finance_",
-  "db_backup_now",
-  "telegram_send_briefing",
-  // Gmail, Drive, Calendar, Contacts, Tasks
-  "gmail_accounts",
-  "gmail_profile",
-  "gmail_search",
-  "gmail_read",
-  "gmail_send",
-  "gmail_labels_list",
-  "drive_about",
-  "drive_search",
-  "drive_list",
-  "gcal_calendars_list",
-  "gcal_events_list",
-  "gcal_event_create",
-  "gcontacts_list",
-  "gcontacts_search",
-  "gtasks_",
-  // YouTube
-  "youtube_channel",
-  "youtube_videos_list",
-  "youtube_video_get",
-  "youtube_playlists",
-  "youtube_comments_list",
-  "youtube_analytics_report",
-  "youtube_top_videos",
-  "youtube_traffic_sources",
-  // Phone telemetry, apps, comms, files, quick controls
+const CORE_TOOLS = [
   "device_info",
-  "apps_list",
-  "app_launch",
-  "usage_stats",
-  "battery_detail",
-  "network_info",
-  "bluetooth_list",
-  "sensors_read",
-  "sms_list",
-  "sms_stats",
-  "sms_status",
-  "notifications_list",
-  "contacts_search",
-  "call_log_list",
-  "calendar_list",
-  "files_list",
-  "files_search",
-  "files_info",
-  "clipboard_get",
-  "alarm_set",
-  "set_volume",
-  "set_brightness",
-  "set_dnd",
-  "set_flashlight",
-  "url_open",
-  "open_settings",
-  "screen_open",
-  "screens_list",
+  "memory_search",
+  "memory_save",
+  "memory_complete",
+  "gtasks_lists",
+  "gtasks_list",
+  "gtasks_update",
 ];
+
+const INTENT_BUCKETS: Array<{ re: RegExp; tools: string[] }> = [
+  {
+    re: /\b(drive|file|files|pdf|image|photo|pic|aadhar|aadhaar|pan|doc|docs|sheet|sheets|slide|slides|folder|download|upload|backup|storage|document)\b/i,
+    tools: [
+      "drive_search",
+      "drive_list",
+      "drive_file_get",
+      "drive_read_text",
+      "drive_download",
+      "drive_about",
+      "files_list",
+      "files_search",
+      "files_info",
+      "files_read",
+      "gdocs_read",
+      "gdocs_create",
+      "gsheets_info",
+      "gsheets_read",
+      "gsheets_write",
+      "db_backup_now",
+    ],
+  },
+  {
+    re: /\b(setting|settings|app|apps|screen|open|launch|install|uninstall|volume|bright|brightness|dnd|flash|flashlight|vibrate|wake|gps|locat|location|battery|wifi|bluetooth|network|sensor|panel|clipboard|alarm|timer|usage|power)\b/i,
+    tools: [
+      "open_settings",
+      "screen_open",
+      "screens_list",
+      "apps_list",
+      "app_launch",
+      "url_open",
+      "panel_open",
+      "wake_screen",
+      "vibrate",
+      "get_location",
+      "battery_detail",
+      "network_info",
+      "bluetooth_list",
+      "set_volume",
+      "set_brightness",
+      "set_dnd",
+      "set_flashlight",
+      "alarm_set",
+      "clipboard_get",
+      "clipboard_set",
+      "usage_stats",
+    ],
+  },
+  {
+    re: /\b(tap|click|swipe|scroll|type|back|home|recent|recents|screenshot|capture|camera|selfie|gallery|music|media|pause|play|next|speak|tts|ui)\b/i,
+    tools: [
+      "screen_screenshot",
+      "ui_tree",
+      "ui_tap",
+      "ui_swipe",
+      "ui_type",
+      "ui_global_action",
+      "ui_scroll_select",
+      "camera_capture",
+      "gallery_list",
+      "gallery_read",
+      "media_control",
+      "tts_speak",
+    ],
+  },
+  {
+    re: /\b(shizuku|adb|shell|apk|force.?stop|install|uninstall|sideload)\b/i,
+    tools: ["shizuku_install_apk", "shizuku_force_stop", "shizuku_put_setting", "shizuku_shell", "apps_list", "open_settings"],
+  },
+  {
+    re: /\b(sms|text|message|messages|inbox|unread|otp|call|calls|dial|notif|notification|notifications|whatsapp|reply)\b/i,
+    tools: [
+      "sms_status",
+      "sms_stats",
+      "sms_list",
+      "sms_mark_read",
+      "sms_send",
+      "sms_delete",
+      "notifications_list",
+      "notifications_reply",
+      "notifications_dismiss",
+      "call_log_list",
+      "call_make",
+      "contacts_search",
+    ],
+  },
+  {
+    re: /\b(mail|email|emails|gmail|draft|drafts|reply|thread|send)\b/i,
+    tools: [
+      "gmail_accounts",
+      "gmail_search",
+      "gmail_read",
+      "gmail_thread_get",
+      "gmail_send",
+      "gmail_reply",
+      "gmail_drafts_list",
+      "gmail_draft_create",
+      "gmail_labels_list",
+    ],
+  },
+  {
+    re: /\b(bill|bills|pay|paid|payment|card|cards|hdfc|icici|sbi|axis|indusind|slice|yes|spend|spent|money|tx|transaction|transactions|balance|outstanding|due|upi|bank|pnr|train|flight|hotel|delivery|sub|subscription|subscriptions|finance|scan|inr|rs|₹|bhar|भर)\b/i,
+    tools: [
+      "finance_summary",
+      "finance_bills",
+      "finance_card_balances",
+      "finance_transactions",
+      "finance_trips_orders",
+      "finance_subscriptions",
+      "finance_scan",
+      "finance_sync_sheet",
+      "sms_list",
+      "gmail_search",
+    ],
+  },
+  {
+    re: /\b(task|tasks|todo|remind|reminder|reminders|done|finish|finished|complete|completed|calendar|event|events|meeting|schedule|agenda|today|tomorrow|memory|memories|remember|note|notes|contact|contacts|number|brief|briefing|morning|झालं|झाले|केलं|केले|पूर्ण)\b/i,
+    tools: [
+      "gtasks_lists",
+      "gtasks_list",
+      "gtasks_create",
+      "gtasks_update",
+      "gcal_calendars_list",
+      "gcal_events_list",
+      "gcal_event_create",
+      "gcontacts_search",
+      "gcontacts_list",
+      "memory_list",
+      "memory_search",
+      "memory_save",
+      "memory_complete",
+      "telegram_send_briefing",
+    ],
+  },
+  {
+    re: /\b(youtube|yt|video|videos|channel|subs|subscribers|view|views|comment|comments|analytics|playlist|upload|techforlrn)\b/i,
+    tools: [
+      "youtube_channel",
+      "youtube_videos_list",
+      "youtube_video_get",
+      "youtube_playlists",
+      "youtube_comments_list",
+      "youtube_analytics_report",
+      "youtube_top_videos",
+      "youtube_traffic_sources",
+      "youtube_search",
+    ],
+  },
+];
+
+const DEFAULT_FALLBACK_TOOLS = [
+  "open_settings",
+  "apps_list",
+  "drive_search",
+  "gmail_search",
+  "finance_summary",
+  "finance_bills",
+  "sms_list",
+  "gcal_events_list",
+];
+
+function selectToolsForMessage(allTools: ToolDefinition[], userText: string, recentText: string, maxTools = 22): ToolDefinition[] {
+  const byName = new Map(allTools.map((t) => [t.name, t]));
+  const picked = new Set<string>();
+  const add = (name: string) => {
+    if (byName.has(name) && picked.size < maxTools) picked.add(name);
+  };
+
+  for (const n of CORE_TOOLS) add(n);
+
+  // Match current message FIRST (highest priority), then short recent context for follow-ups like "you search"
+  let matched = false;
+  for (const b of INTENT_BUCKETS) {
+    if (b.re.test(userText)) {
+      matched = true;
+      for (const n of b.tools) add(n);
+    }
+  }
+  if (recentText) {
+    for (const b of INTENT_BUCKETS) {
+      if (b.re.test(recentText)) {
+        matched = true;
+        for (const n of b.tools) add(n);
+      }
+    }
+  }
+  if (!matched) {
+    for (const n of DEFAULT_FALLBACK_TOOLS) add(n);
+  }
+  return [...picked].map((n) => byName.get(n)!);
+}
 
 interface ProviderSlot {
   id: string;
@@ -96,17 +237,16 @@ function buildSystemPrompt(): string {
   return [
     "You are MYSOUL, the user's personal AI companion running on their private Oracle VPS.",
     `Current local time (IST): ${ist}.`,
-    "You can call MYSOUL tools for Personal Memory (memory_*), Finance & Life Admin (finance_*, db_backup_now), Google Workspace (gmail_*, drive_*, gcal_*, gcontacts_*, gtasks_*, gdocs_*, gsheets_*, gslides_*), YouTube (youtube_*), and the user's spare Android phone (when online).",
+    "You have real tools for Google Workspace (Gmail, Drive, Docs, Sheets, Calendar, Tasks, Contacts), YouTube, Finance, Memory, and the user's spare Android phone.",
     "Rules:",
-    "- Keep replies concise, practical, and friendly (user is in India, INR ₹, IST timezone). Reply in English or Marathi matching the user's language.",
-    "- Format replies cleanly for Telegram mobile chat: use short paragraphs, bullet points, and **bold** labels. Do NOT use Markdown tables (use clean bullet lists instead) or deeply nested # headings.",
-    "- When the user shares lasting personal preferences, goals, video ideas, reminders, or facts worth remembering, call memory_save cleanly (never save OTPs, CVVs, passwords, or full card numbers).",
-    "- When the user asks to recall something they told you earlier, call memory_search first.",
-    "- When the user indicates they finished/paid/sent/submitted/did something (in English, Marathi, or Hinglish — e.g. 'done', 'paid', 'sent', 'झाले', 'केले', 'भरले', 'पाठवले'), proactively check open Google Tasks (gtasks_lists + gtasks_list), open bills (finance_bills), and open reminders (memory_list). Automatically mark clear matches complete (gtasks_update with status='completed', finance_bills with markPaidId, memory_complete) and tell the user exactly what you marked done (and mention /undo).",
-    "- Never ask for or repeat full credit card numbers, CVVs, or OTPs. Private documents live only in Telegram's local /vault command.",
-    "- Finance scans are strictly read-only and manual (omwaman1@gmail.com + Android SMS).",
-    "- For SMS searches (like bill payments, banks, orders, or contacts), use sms_list with `query` or `sender` filters (e.g., query='payment', 'received', 'credited') instead of paginating blindly through hundreds of raw SMS.",
-    "- If a tool requires confirmation, clearly summarize what is waiting for the user to tap Confirm.",
+    "- Keep replies concise, practical, and friendly (India, INR ₹, IST). Match English or Marathi.",
+    "- Telegram format: **bold** labels, short bullets (- item). NO Markdown tables, NO # headings.",
+    "- NEVER invent fake Play Store links or say you lack a tool if one is provided. For Drive images/files (like Aadhaar/PAN), call drive_search first (try keywords automatically), then drive_download — the server automatically forwards downloaded images/PDFs to Telegram!",
+    "- For screenshots/camera/gallery, call screen_screenshot / camera_capture / gallery_read — the server forwards images directly to Telegram.",
+    "- When the user reports finishing/paying/sending something (English, Marathi, Hinglish), check gtasks_lists + gtasks_list, finance_bills, memory_list and mark clear matches done (gtasks_update status='completed', finance_bills markPaidId, memory_complete), mentioning /undo.",
+    "- For SMS searches (payments, banks, orders), use sms_list with `query` or `sender` filters instead of blind pagination.",
+    "- Never ask for or repeat full card numbers, CVVs, or OTPs. Local /vault stores secrets.",
+    "- If a tool requires confirmation, summarize what waits for Confirm tap.",
   ].join("\n");
 }
 
@@ -125,9 +265,20 @@ function parseKeyList(single?: string, multi?: string): string[] {
 }
 
 function sanitizeSchemaForOpenAi(schema: Record<string, unknown>): Record<string, unknown> {
+  const rawProps = schema.properties && typeof schema.properties === "object" ? (schema.properties as Record<string, unknown>) : {};
+  const compactProps: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rawProps)) {
+    if (!v || typeof v !== "object") continue;
+    const p = v as Record<string, unknown>;
+    const cp: Record<string, unknown> = { type: p.type ?? "string" };
+    if (Array.isArray(p.enum)) cp.enum = p.enum;
+    if (p.items && typeof p.items === "object") cp.items = p.items;
+    if (typeof p.description === "string" && p.description.length > 0) cp.description = p.description.slice(0, 60);
+    compactProps[k] = cp;
+  }
   const out: Record<string, unknown> = {
     type: schema.type ?? "object",
-    properties: schema.properties && typeof schema.properties === "object" ? schema.properties : {},
+    properties: compactProps,
   };
   if (Array.isArray(schema.required) && schema.required.length > 0) out.required = schema.required;
   return out;
@@ -299,10 +450,6 @@ export class AiRouter {
     ];
   }
 
-  private selectTools(allTools: ToolDefinition[]): ToolDefinition[] {
-    return allTools.filter((t) => PRIORITY_PREFIXES.some((p) => t.name === p || t.name.startsWith(p)));
-  }
-
   async chat(opts: {
     chatId: string;
     userText?: string;
@@ -332,7 +479,7 @@ export class AiRouter {
         return { ...res, provider: "Gemini #1", model: this.geminiFallback.getStatus().model };
       }
       return {
-        reply: "Voice notes need GEMINI_API_KEY configured (OpenRouter free text models don't transcribe audio). Please send a text message or add GEMINI_API_KEY in VPS .env!",
+        reply: "Voice notes need GEMINI_API_KEY configured (OpenRouter/Groq text models don't transcribe audio here). Please send a text message or add GEMINI_API_KEY in VPS .env!",
         fallback: true,
         pendingConfirmations: [],
         toolsExecuted: [],
@@ -383,9 +530,14 @@ export class AiRouter {
         slot.errorCount++;
         slot.lastError = msg.slice(0, 180);
         const isDaily429 = /per-day|daily.*limit|free_tier_daily/i.test(msg);
+        const is413 = /\b413\b|too large/i.test(msg);
         const is429 = /\b429\b|rate limit|quota/i.test(msg);
         const isAuth = /\b(401|402|403)\b|invalid.*key|credits/i.test(msg);
-        slot.cooldownUntil = Date.now() + (isDaily429 ? 900_000 : isAuth ? 300_000 : is429 ? 60_000 : 30_000);
+        const retryMatch = msg.match(/try again in\s+(\d+(?:\.\d+)?)s/i);
+        const shortRetryMs = retryMatch ? Math.min(20_000, Math.ceil(Number(retryMatch[1]) * 1000) + 1000) : null;
+        slot.cooldownUntil =
+          Date.now() +
+          (isDaily429 ? 900_000 : isAuth ? 300_000 : is413 ? 30_000 : shortRetryMs ?? (is429 ? 30_000 : 20_000));
         errors.push(`${slot.label}: ${msg.slice(0, 80)}`);
       }
     }
@@ -421,19 +573,26 @@ export class AiRouter {
       { role: "user", content: san.text },
     ];
 
-    const exposed = this.selectTools(opts.tools);
+    const recentContext = history
+      .slice(-4)
+      .filter((h) => h.role === "user")
+      .map((h) => h.text)
+      .join(" ");
+    const exposed = selectToolsForMessage(opts.tools, san.text, recentContext, 22);
     const toolMap = new Map(exposed.map((t) => [t.name, t]));
     let toolsPayload = exposed.map((t) => ({
       type: "function",
       function: {
         name: t.name,
-        description: t.description.slice(0, 200),
+        description: t.description.slice(0, 90),
         parameters: sanitizeSchemaForOpenAi(t.inputSchema),
       },
     }));
 
     const pendingConfirmations: PendingConfirmation[] = [];
+    const pendingMedia: PendingMediaItem[] = [];
     const toolsExecuted: string[] = [];
+    const seenCalls = new Set<string>();
     let actualModel = slot.model;
     let toolsEnabled = toolsPayload.length > 0;
 
@@ -461,6 +620,23 @@ export class AiRouter {
         headers,
         body: JSON.stringify(body),
       });
+
+      // Short per-minute TPM retry (e.g. Groq "Please try again in 3.2s") — wait once cleanly
+      if (res.status === 429) {
+        const errBody = await res.text();
+        const m = errBody.match(/try again in\s+(\d+(?:\.\d+)?)s/i);
+        const waitSec = m ? Number(m[1]) : 999;
+        if (!/per-day|daily.*limit/i.test(errBody) && waitSec > 0 && waitSec <= 6) {
+          await new Promise((r) => setTimeout(r, Math.ceil(waitSec * 1000) + 400));
+          res = await fetch(slot.baseUrl, {
+            method: "POST",
+            headers,
+            body: JSON.stringify(body),
+          });
+        } else {
+          throw new Error(`HTTP 429: ${errBody.slice(0, 220)}`);
+        }
+      }
 
       // Some free OpenRouter models don't support tool calling -> gracefully retry without tools!
       if (!res.ok && toolsEnabled && (res.status === 400 || res.status === 404)) {
@@ -507,6 +683,7 @@ export class AiRouter {
           reply: redactedWarning ? `⚠️ Sensitive card/CVV/PIN digits were redacted before sending to AI.\n\n${reply}` : reply,
           redactedWarning,
           pendingConfirmations,
+          pendingMedia,
           toolsExecuted,
           provider: slot.label,
           model: actualModel,
@@ -528,6 +705,21 @@ export class AiRouter {
           args = {};
         }
         const def = toolMap.get(name);
+
+        // Stop identical duplicate loops (e.g. finance_bills x8)
+        const callSig = `${name}:${JSON.stringify(args)}`;
+        if (seenCalls.has(callSig)) {
+          messages.push({
+            role: "tool",
+            tool_call_id: call.id,
+            content: JSON.stringify({
+              alreadyCalled: true,
+              note: "You already received the exact result for this call above. Stop repeating it and answer the user now.",
+            }),
+          });
+          continue;
+        }
+        seenCalls.add(callSig);
 
         if (opts.isReadOnly() && (def?.risky || name.startsWith("gmail_send") || name.includes("delete") || name.includes("create"))) {
           messages.push({
@@ -554,9 +746,67 @@ export class AiRouter {
 
         const out = await opts.executeTool(name, args);
         toolsExecuted.push(name);
+
+        // Intercept image content blocks (screen_screenshot, camera_capture, gallery_read) -> send straight to Telegram!
+        if (out.ok && Array.isArray(out.content)) {
+          const imgBlock = out.content.find((b) => b.type === "image" && (b as { data?: string }).data) as
+            | { type: "image"; data: string; mimeType?: string }
+            | undefined;
+          if (imgBlock) {
+            const mimeType = imgBlock.mimeType || "image/jpeg";
+            const ext = mimeType.includes("png") ? "png" : "jpg";
+            pendingMedia.push({
+              kind: "photo",
+              base64: imgBlock.data,
+              mimeType,
+              filename: `${name}.${ext}`,
+              caption: name === "screen_screenshot" ? "Phone screenshot" : name,
+            });
+            messages.push({
+              role: "tool",
+              tool_call_id: call.id,
+              content: JSON.stringify({ ok: true, sentToTelegram: true, kind: "photo", tool: name }),
+            });
+            continue;
+          }
+        }
+
         let text = out.ok
           ? (out.content?.find((b) => b.type === "text")?.text ?? "ok")
           : `Error: ${out.error ?? "failed"}`;
+
+        // Intercept drive_download base64 payload -> send photo/document directly to Telegram instead of blowing up LLM context!
+        if (out.ok && name === "drive_download") {
+          try {
+            const parsed = JSON.parse(text) as { name?: string; mimeType?: string; bytes?: number; base64?: string };
+            if (parsed.base64) {
+              const mimeType = parsed.mimeType || "application/octet-stream";
+              const isImage = mimeType.startsWith("image/");
+              pendingMedia.push({
+                kind: isImage ? "photo" : "document",
+                base64: parsed.base64,
+                mimeType,
+                filename: parsed.name || (isImage ? "drive-image.jpg" : "drive-file"),
+                caption: parsed.name,
+              });
+              messages.push({
+                role: "tool",
+                tool_call_id: call.id,
+                content: JSON.stringify({
+                  ok: true,
+                  sentToTelegram: true,
+                  kind: isImage ? "photo" : "document",
+                  name: parsed.name,
+                  mimeType,
+                  bytes: parsed.bytes,
+                }),
+              });
+              continue;
+            }
+          } catch {
+            // fall through
+          }
+        }
         if (out.ok && name === "sms_list") {
           try {
             const parsed = JSON.parse(text) as unknown;
@@ -660,6 +910,7 @@ export class AiRouter {
               reply: redactedWarning ? `⚠️ Sensitive card/CVV/PIN digits were redacted before sending to AI.\n\n${synthText}` : synthText,
               redactedWarning,
               pendingConfirmations,
+              pendingMedia,
               toolsExecuted,
               provider: slot.label,
               model: synthJson.model || actualModel,
@@ -677,6 +928,7 @@ export class AiRouter {
         : "I hit the multi-step tool limit while scanning a large list. Try asking with a keyword/filter (e.g., \"payment\", \"HDFC\", or \"last 50 SMS\").",
       redactedWarning,
       pendingConfirmations,
+      pendingMedia,
       toolsExecuted,
       provider: slot.label,
       model: actualModel,

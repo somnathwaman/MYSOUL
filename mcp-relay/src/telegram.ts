@@ -192,6 +192,37 @@ export class TelegramBot {
     });
   }
 
+  private async sendMedia(
+    chatId: string,
+    item: { kind: "photo" | "document"; base64: string; mimeType: string; filename: string; caption?: string },
+  ): Promise<void> {
+    const buf = Buffer.from(item.base64, "base64");
+    const form = new FormData();
+    form.append("chat_id", chatId);
+    if (item.caption) form.append("caption", item.caption.slice(0, 900));
+    const field = item.kind === "photo" ? "photo" : "document";
+    form.append(field, new Blob([buf], { type: item.mimeType || "application/octet-stream" }), item.filename);
+    const method = item.kind === "photo" ? "sendPhoto" : "sendDocument";
+    const res = await fetch(`${TG_API}/bot${this.token}/${method}`, { method: "POST", body: form });
+    const data = (await res.json()) as Record<string, unknown>;
+    if (!res.ok || data.ok === false) {
+      // If sendPhoto rejects unusual aspect ratio/format, retry cleanly as document
+      if (item.kind === "photo") {
+        const docForm = new FormData();
+        docForm.append("chat_id", chatId);
+        if (item.caption) docForm.append("caption", item.caption.slice(0, 900));
+        docForm.append("document", new Blob([buf], { type: item.mimeType || "application/octet-stream" }), item.filename);
+        const r2 = await fetch(`${TG_API}/bot${this.token}/sendDocument`, { method: "POST", body: docForm });
+        const d2 = (await r2.json()) as Record<string, unknown>;
+        if (!r2.ok || d2.ok === false) {
+          throw new Error(`Telegram sendDocument failed: ${String(d2.description ?? r2.status)}`);
+        }
+        return;
+      }
+      throw new Error(`Telegram ${method} failed: ${String(data.description ?? res.status)}`);
+    }
+  }
+
   private async sendMessage(
     chatId: string,
     text: string,
@@ -447,6 +478,13 @@ export class TelegramBot {
     }
 
     await this.sendMessage(chatId, replyText, undefined, "markdown");
+    for (const media of res.pendingMedia ?? []) {
+      try {
+        await this.sendMedia(chatId, media);
+      } catch (err) {
+        await this.sendMessage(chatId, `⚠️ Could not send attachment (${media.filename}): ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
     this.deps.store.logTelegram(
       chatId,
       audio ? "voice" : "chat",
