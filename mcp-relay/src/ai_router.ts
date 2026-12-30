@@ -116,25 +116,29 @@ export class AiRouter {
     const siteUrl = `https://${(process.env.VPS_DOMAIN ?? "137.23.45.234.sslip.io").trim()}`;
     void siteUrl;
 
-    // 1. OpenRouter (supports multiple keys & comma-separated models)
+    // 1. OpenRouter (supports multiple keys & multiple fallback models)
     const orKeys = parseKeyList(process.env.OPENROUTER_API_KEY, process.env.OPENROUTER_API_KEYS);
     const orModels = parseKeyList(process.env.OPENROUTER_MODEL || "openrouter/free", process.env.OPENROUTER_MODELS);
-    orKeys.forEach((key, idx) => {
-      const model = orModels[idx % orModels.length] || "openrouter/free";
-      this.slots.push({
-        id: `openrouter-${idx + 1}`,
-        provider: "openrouter",
-        label: `OpenRouter #${idx + 1}`,
-        baseUrl: "https://openrouter.ai/api/v1/chat/completions",
-        apiKey: key,
-        model,
-        cooldownUntil: 0,
-        lastError: "",
-        lastUsedAt: 0,
-        successCount: 0,
-        errorCount: 0,
-      });
-    });
+    let orIdx = 0;
+    for (const model of orModels) {
+      for (const key of orKeys) {
+        if (orIdx >= 8) break;
+        orIdx++;
+        this.slots.push({
+          id: `openrouter-${orIdx}`,
+          provider: "openrouter",
+          label: `OpenRouter #${orIdx}`,
+          baseUrl: "https://openrouter.ai/api/v1/chat/completions",
+          apiKey: key,
+          model,
+          cooldownUntil: 0,
+          lastError: "",
+          lastUsedAt: 0,
+          successCount: 0,
+          errorCount: 0,
+        });
+      }
+    }
 
     // 2. Groq (ultra-fast free open-source models)
     const groqKeys = parseKeyList(process.env.GROQ_API_KEY, process.env.GROQ_API_KEYS);
@@ -404,7 +408,7 @@ export class AiRouter {
         model: slot.model,
         messages,
         temperature: 0.4,
-        max_tokens: 1024,
+        max_tokens: 2048,
         ...(toolsEnabled ? { tools: toolsPayload, tool_choice: "auto" } : {}),
       };
 
