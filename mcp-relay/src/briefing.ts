@@ -350,20 +350,28 @@ export class BriefingEngine {
     const ph = this.deps.bridge.getStatus();
     if (includeEvidence && ph.connected) {
       try {
-        const smsRes = await this.deps.bridge.callTool("sms_list", { limit: 25 }, "rest", 12_000);
+        const smsRes = await this.deps.bridge.callTool("sms_list", { limit: 300 }, "rest", 15_000);
         if (smsRes.ok && smsRes.content?.[0]?.text) {
-          const parsed = JSON.parse(smsRes.content[0].text) as Array<{ address?: string; body?: string; date?: number | string }> | { messages?: Array<{ address?: string; body?: string; date?: number | string }> };
+          const parsed = JSON.parse(smsRes.content[0].text) as
+            | Array<{ address?: string; body?: string; timestamp?: number; date?: number | string }>
+            | { messages?: Array<{ address?: string; body?: string; timestamp?: number; date?: number | string }> };
           const list = Array.isArray(parsed) ? parsed : (parsed.messages ?? []);
+          const strongPay: string[] = [];
+          const otherRelevant: string[] = [];
           for (const m of list) {
             const body = String(m.body ?? "").trim();
             if (!body || isOtpLikeMessage(body)) continue;
-            // Only forward relevant action/payment/confirmation/delivery/booking SMS (skip pure promo ads)
-            if (/\b(paid|payment|received|credited|debited|confirmed|delivered|dispatched|shipped|booked|cancelled|refund|bill|statement|due|submitted|approved|completed|rs\.?|inr|₹)\b/i.test(body)) {
-              const dt = typeof m.date === "number" ? new Date(m.date).toISOString().slice(0, 10) : String(m.date ?? "").slice(0, 10);
-              smsEvidence.push(`[${dt}] ${String(m.address ?? "SMS")}: ${stripOtpAndSecrets(body).slice(0, 180)}`);
+            const rawTs = m.timestamp ?? m.date;
+            const dt = typeof rawTs === "number" ? new Date(rawTs + 5.5 * 3_600_000).toISOString().slice(0, 10) : String(rawTs ?? "").slice(0, 10);
+            const entry = `[${dt}] ${String(m.address ?? "SMS")}: ${stripOtpAndSecrets(body.replace(/\s+/g, " ")).slice(0, 200)}`;
+            if (/payment.{0,30}(received|success|processed|credited|thank)|repayment.{0,25}received|credited to your.{0,20}card|bill.{0,20}paid|thank.{0,25}payment/i.test(body)) {
+              strongPay.push(entry);
+            } else if (/\b(paid|payment|received|credited|confirmed|delivered|dispatched|shipped|booked|cancelled|refund|bill|statement|due|submitted|approved|completed)\b/i.test(body)) {
+              if (otherRelevant.length < 15) otherRelevant.push(entry);
             }
-            if (smsEvidence.length >= 15) break;
           }
+          // Put explicit payment confirmations FIRST so they are never crowded out by routine alerts
+          smsEvidence.push(...strongPay.slice(0, 25), ...otherRelevant.slice(0, Math.max(0, 30 - strongPay.length)));
         }
       } catch (err) {
         errors.push(`sms: ${err instanceof Error ? err.message : String(err)}`);

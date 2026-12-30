@@ -105,6 +105,7 @@ function buildSystemPrompt(): string {
     "- When the user indicates they finished/paid/sent/submitted/did something (in English, Marathi, or Hinglish — e.g. 'done', 'paid', 'sent', 'झाले', 'केले', 'भरले', 'पाठवले'), proactively check open Google Tasks (gtasks_lists + gtasks_list), open bills (finance_bills), and open reminders (memory_list). Automatically mark clear matches complete (gtasks_update with status='completed', finance_bills with markPaidId, memory_complete) and tell the user exactly what you marked done (and mention /undo).",
     "- Never ask for or repeat full credit card numbers, CVVs, or OTPs. Private documents live only in Telegram's local /vault command.",
     "- Finance scans are strictly read-only and manual (omwaman1@gmail.com + Android SMS).",
+    "- For SMS searches (like bill payments, banks, orders, or contacts), use sms_list with `query` or `sender` filters (e.g., query='payment', 'received', 'credited') instead of paginating blindly through hundreds of raw SMS.",
     "- If a tool requires confirmation, clearly summarize what is waiting for the user to tap Confirm.",
   ].join("\n");
 }
@@ -430,7 +431,8 @@ export class AiRouter {
     let actualModel = slot.model;
     let toolsEnabled = toolsPayload.length > 0;
 
-    for (let round = 0; round < 5; round++) {
+    const maxRounds = 8;
+    for (let round = 0; round < maxRounds; round++) {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
         Authorization: `Bearer ${slot.apiKey}`,
@@ -549,7 +551,43 @@ export class AiRouter {
         let text = out.ok
           ? (out.content?.find((b) => b.type === "text")?.text ?? "ok")
           : `Error: ${out.error ?? "failed"}`;
-        if (out.ok && text.length > 5000) {
+        if (out.ok && name === "sms_list") {
+          try {
+            const parsed = JSON.parse(text) as unknown;
+            if (Array.isArray(parsed)) {
+              const items = parsed.map((raw) => {
+                const m = raw as { id?: number; address?: string; body?: string; timestamp?: number; type?: string };
+                const d = typeof m.timestamp === "number" ? new Date(m.timestamp + 5.5 * 3_600_000).toISOString().slice(0, 10) : "";
+                const body = String(m.body ?? "")
+                  .replace(/\s+/g, " ")
+                  .replace(/\b(otp|one[\s-]?time[\s-]?password|verification\s*code|authentication\s*code|passcode)(\s*(?:is|:|=|-)?\s*)\d{4,8}\b/gi, "$1$2[OTP]")
+                  .replace(/\b\d{4,8}(\s+is\s+(?:your|the)\s+(?:otp|verification|authentication|code))/gi, "[OTP]$1")
+                  .slice(0, 170);
+                return { id: m.id, d, from: m.address ?? "", type: m.type ?? "inbox", body };
+              });
+              // Pack as many compact SMS as fit inside 12,000 chars
+              const packed: typeof items = [];
+              let chars = 120;
+              for (const it of items) {
+                const lineLen = JSON.stringify(it).length + 1;
+                if (chars + lineLen > 12_000 && packed.length > 0) break;
+                packed.push(it);
+                chars += lineLen;
+              }
+              const offset = Number(args.offset ?? 0) || 0;
+              text = JSON.stringify({
+                returnedInPage: items.length,
+                shown: packed.length,
+                offset,
+                truncated: packed.length < items.length,
+                ...(packed.length < items.length ? { nextOffset: offset + packed.length } : {}),
+                messages: packed,
+              });
+            }
+          } catch {
+            text = text.slice(0, 8000);
+          }
+        } else if (out.ok && text.length > 5000) {
           try {
             const parsed = JSON.parse(text) as unknown;
             if (Array.isArray(parsed)) {
@@ -576,10 +614,61 @@ export class AiRouter {
       }
     }
 
+    // If all tool rounds were used, do one final tool-less synthesis call instead of returning a dead-end limit error
+    if (pendingConfirmations.length === 0) {
+      try {
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${slot.apiKey}`,
+        };
+        if (slot.provider === "openrouter") {
+          headers["HTTP-Referer"] = `https://${(process.env.VPS_DOMAIN ?? "137.23.45.234.sslip.io").trim()}`;
+          headers["X-Title"] = "MYSOUL Personal Companion";
+        }
+        const synthRes = await fetch(slot.baseUrl, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model: slot.model,
+            messages: [
+              ...messages,
+              {
+                role: "user",
+                content: "Stop calling tools now and give me a clear, concise summary of everything you found so far (mention clearly if only part of a large list was read).",
+              },
+            ],
+            temperature: 0.3,
+            max_tokens: 1800,
+          }),
+        });
+        if (synthRes.ok) {
+          const synthJson = (await synthRes.json()) as {
+            model?: string;
+            choices?: Array<{ message?: { content?: string | null } }>;
+          };
+          const synthText = (synthJson.choices?.[0]?.message?.content ?? "").trim();
+          if (synthText) {
+            this.store.appendChat(opts.chatId, "user", san.text);
+            this.store.appendChat(opts.chatId, "model", synthText);
+            return {
+              reply: redactedWarning ? `⚠️ Sensitive card/CVV/PIN digits were redacted before sending to AI.\n\n${synthText}` : synthText,
+              redactedWarning,
+              pendingConfirmations,
+              toolsExecuted,
+              provider: slot.label,
+              model: synthJson.model || actualModel,
+            };
+          }
+        }
+      } catch {
+        // fall through to concise fallback below
+      }
+    }
+
     return {
       reply: pendingConfirmations.length > 0
         ? "Please tap Confirm or Cancel below for the requested action(s)."
-        : "Reached tool-call limit for this turn. Ask again to continue.",
+        : "I hit the multi-step tool limit while scanning a large list. Try asking with a keyword/filter (e.g., \"payment\", \"HDFC\", or \"last 50 SMS\").",
       redactedWarning,
       pendingConfirmations,
       toolsExecuted,
