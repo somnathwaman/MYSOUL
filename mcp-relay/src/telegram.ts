@@ -337,7 +337,7 @@ export class TelegramBot {
 
   private needsConfirmation(def: ToolDefinition | undefined, name: string): boolean {
     if (def?.risky) return true;
-    return /^(gmail_send|gmail_reply|gmail_draft_send|memory_delete|sms_send|sms_delete|drive_delete|youtube_video_delete|youtube_video_upload|youtube_comment_delete|cheq_initiate_payment)$/.test(name);
+    return /^(gmail_send|gmail_reply|gmail_draft_send|memory_delete|sms_send|sms_delete|drive_delete|youtube_video_delete|youtube_video_upload|youtube_comment_delete)$/.test(name);
   }
 
   private async handleUpdate(u: TelegramUpdate): Promise<void> {
