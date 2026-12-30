@@ -138,6 +138,25 @@ export function renderDashboardHtml(): string {
 
       <div class="card">
         <h2>
+          <span>Connect AI Agent (MCP)</span>
+          <span class="pill ok">OAuth Ready</span>
+        </h2>
+        <p class="muted" style="margin:0 0 10px">For OAuth-capable AI apps (Claude, Cursor, ChatGPT, Antigravity), paste <strong>only the URL</strong> below and approve with your dashboard password — no API key needed.</p>
+        <div class="row" style="margin-bottom:8px">
+          <input id="mcpUrlInput" readonly value="—" style="flex:1;font-family:monospace;font-size:12px" />
+          <button class="btn" id="copyMcpUrlBtn">Copy URL</button>
+        </div>
+        <div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+          <button class="btn secondary" id="copyMcpJsonBtn">Copy JSON Config</button>
+          <button class="btn secondary" id="copyMcpCliBtn">Copy CLI Command</button>
+          <button class="btn secondary" id="copyMcpDirectBtn">Copy Direct URL (with key)</button>
+        </div>
+        <div id="mcpCopyNotice" class="muted" style="margin-bottom:8px;color:var(--ok)"></div>
+        <div id="oauthClientsList"></div>
+      </div>
+
+      <div class="card">
+        <h2>
           <span>Google Accounts (All Services)</span>
           <span class="pill" id="gmailPill">0 connected</span>
         </h2>
@@ -328,6 +347,8 @@ $('loginForm').addEventListener('submit', async (e) => {
     showApp();
     await loadTools();
     await refreshStatus();
+    await refreshGmail();
+    await refreshMcpConnect();
   } catch (err) {
     $('loginErr').textContent = String(err);
   }
@@ -716,6 +737,49 @@ $('tgBriefBtn').addEventListener('click', async () => {
   $('tgNotice').textContent = res.ok ? (res.sent ? 'Briefing sent to Telegram.' : 'Preview generated (Telegram not configured).') : (res.error || 'Error');
 });
 
+let mcpConfigCache = null;
+
+async function copyText(label, val) {
+  try {
+    await navigator.clipboard.writeText(val);
+    $('mcpCopyNotice').textContent = 'Copied ' + label + '!';
+    $('mcpCopyNotice').style.color = 'var(--ok)';
+    setTimeout(() => { if ($('mcpCopyNotice').textContent === 'Copied ' + label + '!') $('mcpCopyNotice').textContent = ''; }, 2500);
+  } catch {
+    $('mcpCopyNotice').textContent = 'Copy blocked by browser — select manually.';
+    $('mcpCopyNotice').style.color = 'var(--err)';
+  }
+}
+
+async function refreshMcpConnect() {
+  try {
+    const cfg = await api('/api/dashboard/mcp-config');
+    mcpConfigCache = cfg;
+    $('mcpUrlInput').value = cfg.mcpUrl || '';
+    const box = $('oauthClientsList');
+    const clients = cfg.connectedClients || [];
+    if (!clients.length) {
+      box.innerHTML = '<div class="muted" style="font-size:12px">No OAuth AI apps connected yet.</div>';
+      return;
+    }
+    box.innerHTML = '<div class="muted" style="font-size:11px;text-transform:uppercase;margin:8px 0 4px">Connected AI Apps (OAuth)</div>' +
+      clients.map((c) => \`<div class="row" style="justify-content:space-between;padding:5px 0;border-top:1px solid var(--border)">
+        <span style="font-size:13px"><strong>\${esc(c.clientName)}</strong> <span class="muted" style="font-size:11px">· \${c.lastUsedAt ? ('used ' + new Date(c.lastUsedAt).toLocaleString()) : ('added ' + new Date(c.createdAt).toLocaleDateString())}</span></span>
+        <button class="btn danger" data-oauth-revoke="\${c.id}" style="padding:3px 8px;font-size:11px">Revoke</button>
+      </div>\`).join('');
+    box.querySelectorAll('[data-oauth-revoke]').forEach((b) => b.addEventListener('click', async () => {
+      if (!confirm('Revoke this AI app connection?')) return;
+      await api('/api/dashboard/oauth-tokens/' + encodeURIComponent(b.dataset.oauthRevoke), { method: 'DELETE' });
+      refreshMcpConnect();
+    }));
+  } catch {}
+}
+
+$('copyMcpUrlBtn').addEventListener('click', () => mcpConfigCache && copyText('MCP URL', mcpConfigCache.mcpUrl));
+$('copyMcpJsonBtn').addEventListener('click', () => mcpConfigCache && copyText('JSON config', mcpConfigCache.jsonConfig));
+$('copyMcpCliBtn').addEventListener('click', () => mcpConfigCache && copyText('CLI command', mcpConfigCache.cliCommand));
+$('copyMcpDirectBtn').addEventListener('click', () => mcpConfigCache && copyText('Direct URL', mcpConfigCache.directUrl));
+
 (async function init() {
   const qs = new URLSearchParams(window.location.search);
   if (qs.get('gmail_connected')) {
@@ -733,6 +797,7 @@ $('tgBriefBtn').addEventListener('click', async () => {
     await loadTools();
     await refreshStatus();
     await refreshGmail();
+    await refreshMcpConnect();
   } catch {
     showLogin();
   }

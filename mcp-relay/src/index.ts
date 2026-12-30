@@ -18,6 +18,7 @@ import { MemoryManager } from "./memory.js";
 import { FinanceManager } from "./finance.js";
 import { AiRouter } from "./ai_router.js";
 import { TelegramBot } from "./telegram.js";
+import { LoginRateLimiter, McpOAuthServer, getClientIp } from "./mcp_oauth.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const API_KEY = (process.env.API_KEY ?? "").trim();
@@ -44,6 +45,7 @@ const gemini = new AiRouter(db);
 const app = express();
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: "15mb" }));
+app.use(express.urlencoded({ extended: false }));
 
 function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a);
@@ -51,6 +53,21 @@ function safeEqual(a: string, b: string): boolean {
   if (ab.length !== bb.length) return false;
   return timingSafeEqual(ab, bb);
 }
+
+const loginLimiter = new LoginRateLimiter();
+
+function verifyUserPassword(input: string): boolean {
+  const clean = input.trim();
+  if (!clean) return false;
+  if (API_KEY && safeEqual(clean, API_KEY)) return true;
+  if (DASHBOARD_PASSWORD && safeEqual(clean, DASHBOARD_PASSWORD)) return true;
+  return !API_KEY && !DASHBOARD_PASSWORD;
+}
+
+const mcpOAuth = new McpOAuthServer(db, {
+  verifyPassword: verifyUserPassword,
+  limiter: loginLimiter,
+});
 
 function parseCookie(header: string | undefined, name: string): string | null {
   if (!header) return null;
@@ -88,6 +105,7 @@ function isAuthorized(req: Request | http.IncomingMessage): boolean {
   const tok = extractToken(req);
   if (!tok) return false;
   if (safeEqual(tok, API_KEY)) return true;
+  if (tok.startsWith("msl_") && mcpOAuth.verifyAccessToken(tok)) return true;
   // Dashboard session cookie derived from DASHBOARD_PASSWORD (cookie-only, never accepted via Bearer/query)
   const cookieTok = parseCookie(req.headers.cookie, "mysoul_token");
   if (DASHBOARD_SESSION_TOKEN && cookieTok && safeEqual(cookieTok, DASHBOARD_SESSION_TOKEN)) {
@@ -98,7 +116,14 @@ function isAuthorized(req: Request | http.IncomingMessage): boolean {
 
 function requireAuth(req: Request, res: Response, next: NextFunction): void {
   if (!isAuthorized(req)) {
-    res.status(401).json({ error: "Unauthorized. Provide Authorization: Bearer <API_KEY> or ?token=<API_KEY>." });
+    if (req.path === "/mcp" || req.path.startsWith("/mcp/")) {
+      const origin = mcpOAuth.getOrigin(req);
+      res.setHeader(
+        "WWW-Authenticate",
+        `Bearer realm="MYSOUL", resource_metadata="${origin}/.well-known/oauth-protected-resource"`,
+      );
+    }
+    res.status(401).json({ error: "Unauthorized. Use OAuth login, Authorization: Bearer <API_KEY>, or ?token=<API_KEY>." });
     return;
   }
   next();
@@ -246,6 +271,12 @@ app.get("/dashboard", (_req, res) => {
 });
 
 app.post("/api/dashboard/login", (req, res) => {
+  const ip = getClientIp(req);
+  const gate = loginLimiter.check(ip);
+  if (!gate.allowed) {
+    res.status(429).json({ ok: false, error: `Too many failed attempts. Try again in ${Math.ceil(gate.retryAfterSec / 60)} min.` });
+    return;
+  }
   const input =
     typeof req.body?.token === "string"
       ? req.body.token.trim()
@@ -255,9 +286,11 @@ app.post("/api/dashboard/login", (req, res) => {
   const isApiKey = Boolean(API_KEY) && safeEqual(input, API_KEY);
   const isDashPw = Boolean(DASHBOARD_PASSWORD) && safeEqual(input, DASHBOARD_PASSWORD);
   if (API_KEY && !isApiKey && !isDashPw) {
+    loginLimiter.recordFailure(ip);
     res.status(401).json({ ok: false, error: "Invalid password or API key" });
     return;
   }
+  loginLimiter.recordSuccess(ip);
   const cookieVal = isDashPw && DASHBOARD_SESSION_TOKEN ? DASHBOARD_SESSION_TOKEN : input;
   const secure = req.secure || req.headers["x-forwarded-proto"] === "https";
   res.setHeader(
@@ -271,6 +304,58 @@ app.post("/api/dashboard/logout", (_req, res) => {
   res.setHeader("Set-Cookie", "mysoul_token=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0");
   res.json({ ok: true });
 });
+
+// ---- Dashboard one-click MCP Connect helper (pre-filled behind dashboard login) ----
+app.get("/api/dashboard/mcp-config", requireAuth, (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const origin = mcpOAuth.getOrigin(req);
+  const mcpUrl = `${origin}/mcp`;
+  const directUrl = API_KEY ? `${origin}/mcp?token=${encodeURIComponent(API_KEY)}` : mcpUrl;
+  const jsonConfig = JSON.stringify(
+    {
+      mcpServers: {
+        mysoul: {
+          serverUrl: mcpUrl,
+          headers: { Authorization: `Bearer ${API_KEY}` },
+        },
+      },
+    },
+    null,
+    2,
+  );
+  const cliCommand = `agy mcp add mysoul ${mcpUrl} --header "Authorization: Bearer ${API_KEY}"`;
+  res.json({
+    mcpUrl,
+    directUrl,
+    jsonConfig,
+    cliCommand,
+    connectedClients: mcpOAuth.listConnected(),
+  });
+});
+
+app.delete("/api/dashboard/oauth-tokens/:id", requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isFinite(id) || id <= 0) {
+    res.status(400).json({ ok: false, error: "Invalid token id" });
+    return;
+  }
+  res.json({ ok: mcpOAuth.revokeToken(id) });
+});
+
+// ---- MCP OAuth 2.1 + PKCE + Dynamic Client Registration (connect with just URL + password) ----
+app.get("/.well-known/oauth-protected-resource", (req, res) => {
+  res.json(mcpOAuth.getProtectedResourceMetadata(req));
+});
+app.get("/.well-known/oauth-protected-resource/mcp", (req, res) => {
+  res.json(mcpOAuth.getProtectedResourceMetadata(req));
+});
+app.get("/.well-known/oauth-authorization-server", (req, res) => {
+  res.json(mcpOAuth.getAuthorizationServerMetadata(req));
+});
+app.post("/oauth/mcp/register", (req, res) => mcpOAuth.handleRegister(req, res));
+app.get("/oauth/mcp/authorize", (req, res) => mcpOAuth.handleAuthorizeGet(req, res));
+app.post("/oauth/mcp/authorize", (req, res) => mcpOAuth.handleAuthorizePost(req, res));
+app.post("/oauth/mcp/token", (req, res) => mcpOAuth.handleToken(req, res));
 
 // ---- Multi-Account Gmail OAuth & Management ----
 app.get("/api/gmail/accounts", requireAuth, (_req, res) => {

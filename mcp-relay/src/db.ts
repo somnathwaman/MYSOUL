@@ -356,6 +356,26 @@ export class MySoulDB {
         reason TEXT NOT NULL,
         undone INTEGER NOT NULL DEFAULT 0
       );
+
+      CREATE TABLE IF NOT EXISTS mcp_oauth_clients (
+        client_id TEXT PRIMARY KEY,
+        client_name TEXT NOT NULL DEFAULT 'MCP Client',
+        redirect_uris TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS mcp_oauth_tokens (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id TEXT NOT NULL,
+        client_name TEXT NOT NULL DEFAULT 'MCP Client',
+        access_hash TEXT NOT NULL UNIQUE,
+        refresh_hash TEXT UNIQUE,
+        scope TEXT NOT NULL DEFAULT 'mcp',
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        last_used_at INTEGER,
+        revoked INTEGER NOT NULL DEFAULT 0
+      );
     `);
 
     // Safe idempotent column migrations for existing VPS databases
