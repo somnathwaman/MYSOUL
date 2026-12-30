@@ -243,7 +243,12 @@ export class GoogleServicesManager {
       if (optStr(args.title)) body.title = optStr(args.title);
       if (args.notes !== undefined) body.notes = String(args.notes);
       if (optStr(args.due)) body.due = optStr(args.due);
-      if (optStr(args.status)) body.status = optStr(args.status);
+      if (optStr(args.status)) {
+        const st = optStr(args.status);
+        body.status = st;
+        if (st === "completed") body.completed = new Date().toISOString();
+        else if (st === "needsAction") body.completed = null;
+      }
       const res = await this.req(
         token,
         "PATCH",

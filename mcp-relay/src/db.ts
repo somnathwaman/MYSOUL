@@ -11,8 +11,23 @@ export interface MemoryRow {
   category: string;
   tags: string;
   source: string;
+  status?: string;
+  completed_at?: number | null;
+  completed_reason?: string;
   created_at: number;
   updated_at: number;
+}
+
+export interface AutoCompletedRow {
+  id: number;
+  ts: number;
+  kind: "gtask" | "bill" | "memory";
+  account: string;
+  list_id: string;
+  item_id: string;
+  title: string;
+  reason: string;
+  undone: number;
 }
 
 export interface TransactionRow {
@@ -329,6 +344,18 @@ export class MySoulDB {
         text TEXT NOT NULL,
         ts INTEGER NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS auto_completed_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        account TEXT NOT NULL DEFAULT '',
+        list_id TEXT NOT NULL DEFAULT '',
+        item_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        undone INTEGER NOT NULL DEFAULT 0
+      );
     `);
 
     // Safe idempotent column migrations for existing VPS databases
@@ -345,6 +372,20 @@ export class MySoulDB {
     for (const [col, def] of additions) {
       if (!billCols.has(col)) {
         this.db.exec(`ALTER TABLE bills ADD COLUMN ${col} ${def}`);
+      }
+    }
+
+    const memCols = new Set(
+      (this.db.prepare("PRAGMA table_info(memories)").all() as Array<{ name: string }>).map((c) => c.name),
+    );
+    const memAdditions: Array<[string, string]> = [
+      ["status", "TEXT NOT NULL DEFAULT 'open'"],
+      ["completed_at", "INTEGER"],
+      ["completed_reason", "TEXT NOT NULL DEFAULT ''"],
+    ];
+    for (const [col, def] of memAdditions) {
+      if (!memCols.has(col)) {
+        this.db.exec(`ALTER TABLE memories ADD COLUMN ${col} ${def}`);
       }
     }
   }
@@ -440,6 +481,45 @@ export class MySoulDB {
 
   clearChat(chatId: string): void {
     this.db.prepare("DELETE FROM chat_history WHERE chat_id = ?").run(chatId);
+  }
+
+  logAutoComplete(entry: {
+    kind: "gtask" | "bill" | "memory";
+    account?: string;
+    listId?: string;
+    itemId: string;
+    title: string;
+    reason: string;
+  }): number {
+    const info = this.db
+      .prepare(
+        "INSERT INTO auto_completed_log (ts, kind, account, list_id, item_id, title, reason, undone) VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
+      )
+      .run(
+        Date.now(),
+        entry.kind,
+        entry.account ?? "",
+        entry.listId ?? "",
+        entry.itemId,
+        entry.title.slice(0, 200),
+        entry.reason.slice(0, 240),
+      );
+    this.db.exec("DELETE FROM auto_completed_log WHERE id NOT IN (SELECT id FROM auto_completed_log ORDER BY id DESC LIMIT 200)");
+    return Number(info.lastInsertRowid);
+  }
+
+  getRecentAutoCompleted(limit = 15): AutoCompletedRow[] {
+    return this.db
+      .prepare("SELECT * FROM auto_completed_log WHERE undone = 0 ORDER BY id DESC LIMIT ?")
+      .all(Math.min(50, Math.max(1, limit))) as unknown as AutoCompletedRow[];
+  }
+
+  getAutoCompletedById(id: number): AutoCompletedRow | undefined {
+    return this.db.prepare("SELECT * FROM auto_completed_log WHERE id = ?").get(id) as unknown as AutoCompletedRow | undefined;
+  }
+
+  markAutoCompletedUndone(id: number): void {
+    this.db.prepare("UPDATE auto_completed_log SET undone = 1 WHERE id = ?").run(id);
   }
 
   getStats() {

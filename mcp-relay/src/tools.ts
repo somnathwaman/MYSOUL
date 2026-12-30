@@ -2491,6 +2491,21 @@ export const DEFAULT_TOOLS: ToolDefinition[] = [
     },
   },
   {
+    name: "memory_complete",
+    description: "Mark a saved personal memory/reminder complete (status='done') or reopen it (reopen=true).",
+    category: "memory",
+    risky: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "number" },
+        reason: { type: "string" },
+        reopen: { type: "boolean", default: false },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "memory_delete",
     description: "Delete a saved personal memory by numeric id.",
     category: "memory",

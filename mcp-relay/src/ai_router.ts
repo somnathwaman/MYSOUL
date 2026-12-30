@@ -102,6 +102,7 @@ function buildSystemPrompt(): string {
     "- Format replies cleanly for Telegram mobile chat: use short paragraphs, bullet points, and **bold** labels. Do NOT use Markdown tables (use clean bullet lists instead) or deeply nested # headings.",
     "- When the user shares lasting personal preferences, goals, video ideas, reminders, or facts worth remembering, call memory_save cleanly (never save OTPs, CVVs, passwords, or full card numbers).",
     "- When the user asks to recall something they told you earlier, call memory_search first.",
+    "- When the user indicates they finished/paid/sent/submitted/did something (in English, Marathi, or Hinglish — e.g. 'done', 'paid', 'sent', 'झाले', 'केले', 'भरले', 'पाठवले'), proactively check open Google Tasks (gtasks_lists + gtasks_list), open bills (finance_bills), and open reminders (memory_list). Automatically mark clear matches complete (gtasks_update with status='completed', finance_bills with markPaidId, memory_complete) and tell the user exactly what you marked done (and mention /undo).",
     "- Never ask for or repeat full credit card numbers, CVVs, or OTPs. Private documents live only in Telegram's local /vault command.",
     "- Finance scans are strictly read-only and manual (omwaman1@gmail.com + Android SMS).",
     "- If a tool requires confirmation, clearly summarize what is waiting for the user to tap Confirm.",
@@ -585,5 +586,96 @@ export class AiRouter {
       provider: slot.label,
       model: actualModel,
     };
+  }
+
+  async generateText(opts: {
+    systemPrompt: string;
+    userPrompt: string;
+    maxTokens?: number;
+    temperature?: number;
+  }): Promise<{ ok: boolean; text: string; provider?: string; model?: string; error?: string }> {
+    if (!this.isConfigured()) {
+      return { ok: false, text: "", error: "No AI providers configured" };
+    }
+    const slots = this.orderedSlots();
+    if (slots.length === 0) {
+      return { ok: false, text: "", error: "All AI slots cooling down" };
+    }
+    const errors: string[] = [];
+    const safeUserPrompt = sanitizeForAi(opts.userPrompt).text;
+
+    for (const slot of slots) {
+      if (slot.provider === "gemini") {
+        const res = await this.geminiFallback.generateText({
+          systemPrompt: opts.systemPrompt,
+          userPrompt: safeUserPrompt,
+          maxTokens: opts.maxTokens,
+          temperature: opts.temperature,
+        });
+        if (res.ok) {
+          slot.successCount++;
+          slot.lastError = "";
+          slot.lastUsedAt = Date.now();
+          this.lastProviderUsed = slot.label;
+          this.lastModelUsed = slot.model;
+          return { ok: true, text: res.text, provider: slot.label, model: slot.model };
+        }
+        slot.errorCount++;
+        slot.lastError = res.error ?? "Gemini error";
+        slot.cooldownUntil = Date.now() + (/429/.test(slot.lastError) ? 60_000 : 120_000);
+        errors.push(`${slot.label}: ${slot.lastError}`);
+        continue;
+      }
+
+      try {
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${slot.apiKey}`,
+        };
+        if (slot.provider === "openrouter") {
+          headers["HTTP-Referer"] = `https://${(process.env.VPS_DOMAIN ?? "137.23.45.234.sslip.io").trim()}`;
+          headers["X-Title"] = "MYSOUL Personal Companion";
+        }
+        const res = await fetch(slot.baseUrl, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model: slot.model,
+            messages: [
+              { role: "system", content: opts.systemPrompt },
+              { role: "user", content: safeUserPrompt },
+            ],
+            temperature: opts.temperature ?? 0.2,
+            max_tokens: opts.maxTokens ?? 1800,
+          }),
+        });
+        if (!res.ok) {
+          const errText = (await res.text()).slice(0, 180);
+          throw new Error(`HTTP ${res.status}: ${errText}`);
+        }
+        const json = (await res.json()) as {
+          model?: string;
+          choices?: Array<{ message?: { content?: string | null } }>;
+        };
+        const text = (json.choices?.[0]?.message?.content ?? "").trim();
+        if (!text) throw new Error("Empty model response");
+        slot.successCount++;
+        slot.lastError = "";
+        slot.lastUsedAt = Date.now();
+        this.lastProviderUsed = slot.label;
+        this.lastModelUsed = json.model || slot.model;
+        return { ok: true, text, provider: slot.label, model: json.model || slot.model };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        slot.errorCount++;
+        slot.lastError = msg.slice(0, 180);
+        const is429 = /\b429\b|rate limit|quota/i.test(msg);
+        const isAuth = /\b(401|402|403)\b|invalid.*key|credits/i.test(msg);
+        slot.cooldownUntil = Date.now() + (isAuth ? 300_000 : is429 ? 60_000 : 30_000);
+        errors.push(`${slot.label}: ${msg.slice(0, 80)}`);
+      }
+    }
+
+    return { ok: false, text: "", error: errors.join(" | ") };
   }
 }

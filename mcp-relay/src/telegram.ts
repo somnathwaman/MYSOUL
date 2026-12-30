@@ -15,6 +15,7 @@ import {
   splitMarkdownChunks,
   stripMarkdownToPlain,
 } from "./telegram_format.js";
+import { BriefingEngine, looksLikeCompletionMessage } from "./briefing.js";
 
 const TG_API = "https://api.telegram.org";
 
@@ -72,6 +73,7 @@ export class TelegramBot {
   private botUsername = "";
   private lastPollError = "";
   private pending = new Map<string, PendingAction>();
+  private readonly briefing: BriefingEngine;
 
   constructor(
     private readonly deps: {
@@ -97,6 +99,16 @@ export class TelegramBot {
         .filter(Boolean),
     );
     this.primaryChatId = [...this.allowedUserIds][0] ?? "";
+    this.briefing = new BriefingEngine({
+      store: deps.store,
+      memory: deps.memory,
+      finance: deps.finance,
+      ai: deps.gemini,
+      gmail: deps.gmail,
+      gsvc: deps.gsvc,
+      yt: deps.yt,
+      bridge: deps.bridge,
+    });
   }
 
   isConfigured(): boolean {
@@ -411,7 +423,30 @@ export class TelegramBot {
       needsConfirmation: (def, name) => this.needsConfirmation(def, name),
     });
 
-    await this.sendMessage(chatId, res.reply, undefined, "markdown");
+    let replyText = res.reply;
+    const alreadyMutatedTask = res.toolsExecuted.some(
+      (t) => t === "gtasks_update" || t === "memory_complete" || t === "finance_bills",
+    );
+    if (!this.isReadOnly() && text && looksLikeCompletionMessage(text) && !alreadyMutatedTask) {
+      try {
+        const auto = await this.briefing.detectAndApplyCompletions({
+          userMessage: text,
+          readOnly: false,
+        });
+        const done = auto.matches.filter((m) => m.applied);
+        if (done.length > 0) {
+          const summaryLines = done.map((m) => {
+            const label = m.kind === "gtask" ? "Google Task" : m.kind === "bill" ? "Bill" : "Reminder";
+            return `- **${label}:** ${m.title} _(${m.reason})_`;
+          });
+          replyText += `\n\n**✅ Marked complete automatically**\n${summaryLines.join("\n")}\n_Send \`/undo\` to reopen if needed._`;
+        }
+      } catch (err) {
+        console.warn("[telegram] auto-completion hook failed:", err);
+      }
+    }
+
+    await this.sendMessage(chatId, replyText, undefined, "markdown");
     this.deps.store.logTelegram(
       chatId,
       audio ? "voice" : "chat",
@@ -467,8 +502,11 @@ export class TelegramBot {
               "<code>/vault list</code> | <code>add &lt;label&gt; | &lt;val&gt;</code> | <code>get &lt;label&gt;</code> | <code>del &lt;label&gt;</code>",
               "<i>(AES-encrypted VPS-only; NEVER sent to AI)</i>",
               "",
-              "<b>⚙️ System</b>",
-              "<code>/brief</code> — send daily briefing now",
+              "<b>⚙️ System &amp; Smart Brief</b>",
+              "<code>/brief</code> — smart morning brief (#1 priority + auto-complete)",
+              "<code>/brief hour &lt;0-23&gt;</code> — set daily IST brief hour (default 8)",
+              "<code>/check</code> — scan Workspace/SMS &amp; auto-complete done items",
+              "<code>/undo [id]</code> — reopen an auto-completed task/bill/reminder",
               "<code>/backup</code> — encrypted DB backup to Drive now",
               "<code>/ai [mode]</code> — view or switch AI provider pool",
               "<code>/readonly [on|off]</code> — toggle read-only mode",
@@ -704,9 +742,47 @@ export class TelegramBot {
           break;
         }
 
-        case "/brief":
+        case "/brief": {
+          const m = arg.match(/^hour\s+(\d{1,2})$/i);
+          if (m) {
+            const h = this.briefing.setBriefHourIst(Number(m[1]));
+            await this.sendMessage(
+              chatId,
+              `⏰ Daily smart morning briefing scheduled for <b>${String(h).padStart(2, "0")}:00 IST</b> every morning.`,
+              undefined,
+              "html",
+            );
+            break;
+          }
+          await this.sendMessage(chatId, "⏳ Checking Google Tasks, Calendar, Gmail, Bills & SMS for your smart brief...");
           await this.sendBriefing(chatId);
           break;
+        }
+
+        case "/check": {
+          await this.sendMessage(chatId, "🔍 Checking Workspace, Bills & SMS for completed tasks...");
+          const res = await this.briefing.detectAndApplyCompletions({ readOnly: this.isReadOnly() });
+          if (res.error) {
+            await this.sendMessage(chatId, `⚠️ AI check temporarily unavailable: ${res.error}`);
+          } else if (res.matches.length === 0) {
+            await this.sendMessage(chatId, "No new completed tasks, bills, or reminders detected right now.");
+          } else {
+            const lines = res.matches.map((m) => {
+              const kind = m.kind === "gtask" ? "Google Task" : m.kind === "bill" ? "Bill" : "Reminder";
+              return `- **${kind}:** ${m.title} — _${m.reason}_${m.applied ? "" : " (suggested; Read-Only ON)"}`;
+            });
+            const footer = res.matches.some((m) => m.applied) ? "\n\n_Send `/undo` to reopen the last item._" : "";
+            await this.sendMessage(chatId, `**✅ Completed items (${res.matches.length})**\n${lines.join("\n")}${footer}`, undefined, "markdown");
+          }
+          break;
+        }
+
+        case "/undo": {
+          const id = arg ? Number(arg.replace(/\D/g, "")) : undefined;
+          const out = await this.briefing.undoAutoComplete(id && id > 0 ? id : undefined);
+          await this.sendMessage(chatId, out.message);
+          break;
+        }
 
         case "/backup": {
           await this.sendMessage(chatId, "Uploading encrypted SQLite backup to omwaman1 Google Drive...");
@@ -758,6 +834,7 @@ export class TelegramBot {
           const db = this.deps.store.getStats();
           const gm = this.deps.gemini.getStatus();
           const ph = this.deps.bridge.getStatus();
+          const briefHr = String(this.briefing.getBriefHourIst()).padStart(2, "0");
           await this.sendMessage(
             chatId,
             [
@@ -765,6 +842,7 @@ export class TelegramBot {
               `• <b>Phone:</b> ${ph.connected ? "ONLINE" : "OFFLINE"} · Tools: ${ph.toolCount}`,
               `• <b>Google accounts:</b> ${this.deps.gmail.listAccountsPublic().length}`,
               `• <b>DB:</b> ${db.dbSizeKb} KB · Memories: ${db.memories} · Tx: ${db.transactions} · Bills: ${db.bills} · Vault: ${db.vaultItems}`,
+              `• <b>Smart Brief:</b> Daily at ${briefHr}:00 IST`,
               `• <b>Last backup:</b> ${escapeHtml(db.lastBackupFile ?? "never")}`,
               `• <b>AI Pool:</b> ${gm.configured ? `${gm.totalSlots} slot(s) · ${escapeHtml(gm.lastProvider ?? "ready")} (<code>${escapeHtml(gm.model)}</code>)` : "not configured"}${gm.rateLimited ? ` <i>(cooldown ${gm.retryInSec}s)</i>` : ""}`,
               `• <b>Read-Only Mode:</b> ${this.isReadOnly() ? "ON 🔒" : "OFF"}`,
@@ -785,90 +863,26 @@ export class TelegramBot {
   }
 
   async buildBriefingText(): Promise<string> {
-    const today = istNow().date;
-    const lines: string[] = [`**☀️ MYSOUL Morning Briefing — ${today} (IST)**`];
-
-    // Finance summary & upcoming bills
-    const sum = this.deps.finance.getSummary(today.slice(0, 7));
-    lines.push(`\n**💰 Finance (${sum.month})**\nSpent ${fmtInr(sum.totalSpent)} · Open bills: ${sum.openBillsCount} (${fmtInr(sum.openBillsTotal)})`);
-    for (const b of sum.upcomingBills.slice(0, 3)) {
-      lines.push(`- ${b.biller}: ${fmtInr(b.amount)}${b.due_date ? ` due ${b.due_date}` : ""}`);
-    }
-
-    // Calendar today (omwaman1)
-    try {
-      const cal = await this.deps.gsvc.callTool("gcal_events_list", {
-        account: "omwaman1@gmail.com",
-        timeMin: `${today}T00:00:00+05:30`,
-        timeMax: `${today}T23:59:59+05:30`,
-        maxResults: 6,
-      });
-      if (cal.ok && cal.content?.[0]?.text) {
-        const parsed = JSON.parse(cal.content[0].text) as { events?: Array<{ summary?: string; start?: { dateTime?: string; date?: string } }> };
-        const evts = parsed.events ?? [];
-        lines.push(`\n**📅 Today's Calendar (${evts.length})**`);
-        lines.push(evts.length ? evts.map((e) => `- ${e.summary ?? "(untitled)"}`).join("\n") : "- Clear schedule");
-      }
-    } catch {
-      // skip gracefully
-    }
-
-    // Pending tasks count
-    try {
-      const tasks = await this.deps.gsvc.callTool("gtasks_list", { account: "omwaman1@gmail.com", showCompleted: false, maxResults: 5 });
-      if (tasks.ok && tasks.content?.[0]?.text) {
-        const parsed = JSON.parse(tasks.content[0].text) as { tasks?: Array<{ title?: string }> };
-        const ts = parsed.tasks ?? [];
-        if (ts.length) {
-          lines.push(`\n**✅ Tasks (${ts.length})**`);
-          lines.push(ts.slice(0, 4).map((t) => `- ${t.title ?? ""}`).join("\n"));
-        }
-      }
-    } catch {
-      // skip gracefully
-    }
-
-    // Unread email count (omwaman1) — count only, no private subjects
-    try {
-      const unread = await this.deps.gmail.callTool("gmail_search", { account: "omwaman1@gmail.com", q: "is:unread newer_than:2d", maxResults: 20 });
-      if (unread.ok && unread.content?.[0]?.text) {
-        const parsed = JSON.parse(unread.content[0].text) as { messages?: unknown[] };
-        lines.push(`\n**📬 Unread emails (last 2d, omwaman1):** ${(parsed.messages ?? []).length}`);
-      }
-    } catch {
-      // skip gracefully
-    }
-
-    // Quick YouTube stats
-    for (const acc of ["omwaman1", "techforlrn"]) {
-      try {
-        const yt = await this.deps.gsvc.callTool("youtube_channel", { account: acc });
-        if (yt.ok && yt.content?.[0]?.text) {
-          const parsed = JSON.parse(yt.content[0].text) as { channels?: Array<{ title?: string; subscribers?: number; views?: number }> };
-          const ch = parsed.channels?.[0];
-          if (ch) lines.push(`▶️ **${ch.title}:** ${ch.subscribers ?? 0} subs · ${ch.views ?? 0} views`);
-        }
-      } catch {
-        // skip
-      }
-    }
-
-    const ph = this.deps.bridge.getStatus();
-    const tel = ph.telemetry as { battery?: number; charging?: boolean } | null;
-    lines.push(`\n**📱 Phone:** ${ph.connected ? `ONLINE${tel?.battery != null ? ` (${tel.battery}%${tel.charging ? " ⚡" : ""})` : ""}` : "OFFLINE"}`);
-    return lines.join("\n");
+    const out = await this.briefing.buildSmartMorningBrief({ readOnly: this.isReadOnly() });
+    return out.text;
   }
 
-  async sendBriefing(chatId?: string): Promise<{ sent: boolean; text: string }> {
+  async sendBriefing(chatId?: string): Promise<{ sent: boolean; text: string; autoCompleted?: number; aiUsed?: boolean }> {
     const target = chatId ?? this.primaryChatId;
-    const text = await this.buildBriefingText();
+    const out = await this.briefing.buildSmartMorningBrief({ readOnly: this.isReadOnly() });
     if (this.token && target) {
-      await this.sendMessage(target, text, undefined, "markdown");
+      await this.sendMessage(target, out.text, undefined, "markdown");
       this.deps.store.setSetting("last_brief_date", istNow().date);
-      this.deps.store.logTelegram(target, "briefing", "morning_brief", `sent (${text.length} chars)`, true);
-      return { sent: true, text };
+      this.deps.store.logTelegram(
+        target,
+        "briefing",
+        "morning_brief",
+        `sent (${out.text.length} chars, autoDone=${out.autoCompleted.filter((m) => m.applied).length}, ai=${out.aiUsed})`,
+        true,
+      );
+      return { sent: true, text: out.text, autoCompleted: out.autoCompleted.filter((m) => m.applied).length, aiUsed: out.aiUsed };
     }
-    return { sent: false, text };
+    return { sent: false, text: out.text, autoCompleted: out.autoCompleted.filter((m) => m.applied).length, aiUsed: out.aiUsed };
   }
 
   private async tickSchedule(): Promise<void> {
@@ -876,7 +890,7 @@ export class TelegramBot {
     const { date, hour, minute } = istNow();
 
     // Daily encrypted Drive backup at 03:00 AM IST
-    if (hour === 3 && minute < 5 && this.deps.store.getSetting("last_auto_backup_date", "") !== date) {
+    if (hour === 3 && minute < 15 && this.deps.store.getSetting("last_auto_backup_date", "") !== date) {
       this.deps.store.setSetting("last_auto_backup_date", date);
       try {
         const res = await this.deps.finance.backupToDrive();
@@ -886,11 +900,15 @@ export class TelegramBot {
       }
     }
 
-    // Daily morning briefing at 08:00 AM IST
-    if (hour === 8 && minute < 5 && this.deps.store.getSetting("last_brief_date", "") !== date) {
+    // Daily smart morning briefing (default 08:00 AM IST, configurable via /brief hour <0-23>)
+    const briefHour = this.briefing.getBriefHourIst();
+    if (hour === briefHour && minute < 30 && this.deps.store.getSetting("last_brief_date", "") !== date) {
+      this.deps.store.setSetting("last_brief_date", date);
       try {
         await this.sendBriefing(this.primaryChatId);
       } catch (err) {
+        // Clear flag so we can retry within the 30-min window on transient error
+        this.deps.store.setSetting("last_brief_date", "");
         this.deps.store.logTelegram(this.primaryChatId, "briefing", "auto_brief", String(err), false);
       }
     }

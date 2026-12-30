@@ -62,6 +62,7 @@ function buildSystemPrompt(): string {
     "- Format replies cleanly for Telegram mobile chat: use short paragraphs, bullet points, and **bold** labels. Do NOT use Markdown tables (use clean bullet lists instead) or deeply nested # headings.",
     "- When the user shares lasting personal preferences, goals, video ideas, reminders, or facts worth remembering across sessions, call memory_save cleanly (never save OTPs, CVVs, passwords, or full card numbers).",
     "- When the user asks to recall something they told you earlier, call memory_search first.",
+    "- When the user indicates they finished/paid/sent/submitted/did something (in English, Marathi, or Hinglish — e.g. 'done', 'paid', 'sent', 'झाले', 'केले', 'भरले', 'पाठवले'), proactively check open Google Tasks (gtasks_lists + gtasks_list), open bills (finance_bills), and open reminders (memory_list). Automatically mark clear matches complete (gtasks_update with status='completed', finance_bills with markPaidId, memory_complete) and tell the user exactly what you marked done (and mention /undo).",
     "- Never ask for or repeat full credit card numbers, CVVs, or OTPs. The local /vault command on Telegram handles private document lookups without sending them to Gemini.",
     "- Finance scans are strictly read-only and manual (omwaman1@gmail.com + Android SMS).",
     "- If a tool requires confirmation, clearly summarize what is waiting for the user to tap Confirm.",
@@ -302,5 +303,47 @@ export class GeminiClient {
       pendingConfirmations,
       toolsExecuted,
     };
+  }
+
+  async generateText(opts: {
+    systemPrompt: string;
+    userPrompt: string;
+    maxTokens?: number;
+    temperature?: number;
+  }): Promise<{ ok: boolean; text: string; error?: string }> {
+    if (!this.isConfigured()) return { ok: false, text: "", error: "Gemini not configured" };
+    if (Date.now() < this.quotaDegradedUntil) {
+      return { ok: false, text: "", error: "Gemini cooling down (429)" };
+    }
+    const payload = {
+      systemInstruction: { parts: [{ text: opts.systemPrompt }] },
+      contents: [{ role: "user", parts: [{ text: sanitizeForAi(opts.userPrompt).text }] }],
+      generationConfig: {
+        temperature: opts.temperature ?? 0.2,
+        maxOutputTokens: opts.maxTokens ?? 1600,
+      },
+    };
+    const res = await fetch(`${GEMINI_BASE}/${encodeURIComponent(this.model)}:generateContent?key=${encodeURIComponent(this.apiKey)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (res.status === 429) {
+      this.quotaDegradedUntil = Date.now() + 60_000;
+      this.lastError = "HTTP 429 quota exceeded";
+      return { ok: false, text: "", error: "HTTP 429" };
+    }
+    if (!res.ok) {
+      const errText = (await res.text()).slice(0, 200);
+      this.lastError = `HTTP ${res.status}: ${errText}`;
+      return { ok: false, text: "", error: `HTTP ${res.status}` };
+    }
+    const json = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: GeminiPart[] } }>;
+    };
+    const text = (json.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("").trim();
+    if (!text) return { ok: false, text: "", error: "Empty response" };
+    this.lastError = "";
+    return { ok: true, text };
   }
 }

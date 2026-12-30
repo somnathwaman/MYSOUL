@@ -1,7 +1,7 @@
 import type { ContentBlock, ToolResultPayload } from "./bridge.js";
 import { sanitizeForAi, type MemoryRow, type MySoulDB } from "./db.js";
 
-const HANDLED_TOOLS = new Set(["memory_save", "memory_search", "memory_list", "memory_delete"]);
+const HANDLED_TOOLS = new Set(["memory_save", "memory_search", "memory_list", "memory_complete", "memory_delete"]);
 
 export class MemoryManager {
   constructor(private readonly store: MySoulDB) {}
@@ -101,6 +101,32 @@ export class MemoryManager {
     return this.store.db.prepare("SELECT * FROM memories ORDER BY updated_at DESC LIMIT ?").all(cap) as unknown as MemoryRow[];
   }
 
+  listOpen(limit = 30): MemoryRow[] {
+    const cap = Math.min(200, Math.max(1, Number(limit) || 30));
+    return this.store.db
+      .prepare("SELECT * FROM memories WHERE COALESCE(status, 'open') = 'open' ORDER BY updated_at DESC LIMIT ?")
+      .all(cap) as unknown as MemoryRow[];
+  }
+
+  markDone(id: number, reason = ""): MemoryRow | null {
+    const existing = this.store.db.prepare("SELECT * FROM memories WHERE id = ?").get(id) as unknown as MemoryRow | undefined;
+    if (!existing) return null;
+    const now = Date.now();
+    this.store.db
+      .prepare("UPDATE memories SET status = 'done', completed_at = ?, completed_reason = ?, updated_at = ? WHERE id = ?")
+      .run(now, reason.slice(0, 240), now, id);
+    return this.store.db.prepare("SELECT * FROM memories WHERE id = ?").get(id) as unknown as MemoryRow;
+  }
+
+  reopen(id: number): MemoryRow | null {
+    const existing = this.store.db.prepare("SELECT * FROM memories WHERE id = ?").get(id) as unknown as MemoryRow | undefined;
+    if (!existing) return null;
+    this.store.db
+      .prepare("UPDATE memories SET status = 'open', completed_at = NULL, completed_reason = '', updated_at = ? WHERE id = ?")
+      .run(Date.now(), id);
+    return this.store.db.prepare("SELECT * FROM memories WHERE id = ?").get(id) as unknown as MemoryRow;
+  }
+
   delete(id: number): boolean {
     const res = this.store.db.prepare("DELETE FROM memories WHERE id = ?").run(id);
     return Number(res.changes ?? 0) > 0;
@@ -135,6 +161,15 @@ export class MemoryManager {
         case "memory_list": {
           const results = this.list(typeof args.category === "string" ? args.category : undefined, Number(args.limit ?? 30));
           data = { count: results.length, memories: results };
+          break;
+        }
+        case "memory_complete": {
+          const id = Number(args.id);
+          if (!Number.isFinite(id) || id <= 0) throw new Error("Valid numeric 'id' is required");
+          const reopen = args.reopen === true;
+          const reason = typeof args.reason === "string" ? args.reason : "";
+          const updated = reopen ? this.reopen(id) : this.markDone(id, reason);
+          data = { id, updated: Boolean(updated), memory: updated };
           break;
         }
         case "memory_delete": {

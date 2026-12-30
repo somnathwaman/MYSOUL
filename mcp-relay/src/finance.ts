@@ -735,6 +735,18 @@ export class FinanceManager {
     return Number(res.changes ?? 0) > 0;
   }
 
+  markBillOpen(id: number): boolean {
+    const res = this.store.db.prepare("UPDATE bills SET status = 'open', updated_at = ? WHERE id = ?").run(Date.now(), id);
+    return Number(res.changes ?? 0) > 0;
+  }
+
+  listRecentTransactions(days = 21, limit = 60): TransactionRow[] {
+    const cutoff = new Date(Date.now() + 5.5 * 3_600_000 - days * 86_400_000).toISOString().slice(0, 10);
+    return this.store.db
+      .prepare("SELECT * FROM transactions WHERE occurred_at >= ? ORDER BY occurred_at DESC, id DESC LIMIT ?")
+      .all(cutoff, Math.min(200, Math.max(1, limit))) as unknown as TransactionRow[];
+  }
+
   listTripsOrders(kind?: string, limit = 40): TripOrderRow[] {
     const cap = Math.min(100, Math.max(1, Number(limit) || 40));
     if (kind?.trim()) {
