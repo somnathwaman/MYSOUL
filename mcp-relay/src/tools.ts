@@ -2598,6 +2598,13 @@ export const DEFAULT_TOOLS: ToolDefinition[] = [
     },
   },
   {
+    name: "finance_card_balances",
+    description: "Get exact latest generated credit card statement bill (total due, min due, due date, credit limit, PDF-verified flag) plus running unbilled spend estimate & estimated total outstanding per card.",
+    category: "finance",
+    risky: false,
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
     name: "finance_sync_sheet",
     description: "Export MYSOUL Finance Dashboard (Summary, Transactions, Bills, Trips & Orders, Subscriptions, Cards) to a Google Sheet in omwaman1@gmail.com.",
     category: "finance",

@@ -38,7 +38,12 @@ export interface BillRow {
   biller: string;
   category: string;
   amount: number;
+  min_due?: number | null;
   due_date: string;
+  statement_date?: string;
+  credit_limit?: number | null;
+  available_limit?: number | null;
+  pdf_verified?: number;
   account_mask: string;
   status: string;
   calendar_event_id: string;
@@ -325,6 +330,23 @@ export class MySoulDB {
         ts INTEGER NOT NULL
       );
     `);
+
+    // Safe idempotent column migrations for existing VPS databases
+    const billCols = new Set(
+      (this.db.prepare("PRAGMA table_info(bills)").all() as Array<{ name: string }>).map((c) => c.name),
+    );
+    const additions: Array<[string, string]> = [
+      ["min_due", "REAL"],
+      ["statement_date", "TEXT NOT NULL DEFAULT ''"],
+      ["credit_limit", "REAL"],
+      ["available_limit", "REAL"],
+      ["pdf_verified", "INTEGER NOT NULL DEFAULT 0"],
+    ];
+    for (const [col, def] of additions) {
+      if (!billCols.has(col)) {
+        this.db.exec(`ALTER TABLE bills ADD COLUMN ${col} ${def}`);
+      }
+    }
   }
 
   getSetting(key: string, fallback = ""): string {

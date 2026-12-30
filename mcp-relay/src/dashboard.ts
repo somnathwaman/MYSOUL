@@ -66,7 +66,7 @@ export function renderDashboardHtml(): string {
   <header>
     <div class="brand">
       <span>MYSOUL</span>
-      <span class="tag">v3.1.0</span>
+      <span class="tag">v3.2.0</span>
       <span id="statusPill" class="pill err">Offline</span>
     </div>
     <div class="row">
@@ -220,14 +220,14 @@ export function renderDashboardHtml(): string {
         <button class="btn" id="cardAddBtn">Add Card</button>
       </div>
       <table>
-        <thead><tr><th>Bank</th><th>Nickname</th><th>Mask</th><th>Bill Day</th><th>Due Day</th><th>Limit</th><th></th></tr></thead>
+        <thead><tr><th>Bank</th><th>Nickname</th><th>Mask</th><th>Statement Due</th><th>Unbilled</th><th>Est. Total</th><th></th></tr></thead>
         <tbody id="cardBody"></tbody>
       </table>
     </div>
     <div class="card">
       <h2><span>Open & Recent Bills</span></h2>
       <table>
-        <thead><tr><th>Biller</th><th>Amount</th><th>Due Date</th><th>Mask</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Biller</th><th>Total Due</th><th>Min Due</th><th>Due Date</th><th>Mask</th><th>Status</th><th></th></tr></thead>
         <tbody id="billBody"></tbody>
       </table>
     </div>
@@ -599,9 +599,12 @@ async function refreshFinance() {
     $('finSubsCount').textContent = (sumRes.subscriptions || []).length;
 
     const cb = $('cardBody'); cb.innerHTML = '';
+    const balByMask = {};
+    for (const bl of (cardRes.cardBalances || [])) balByMask[bl.mask] = bl;
     for (const c of (cardRes.cards || [])) {
+      const bl = balByMask['XX' + c.last4] || {};
       const tr = document.createElement('tr');
-      tr.innerHTML = \`<td>\${esc(c.bank)}</td><td>\${esc(c.nickname)}</td><td><code>XX\${esc(c.last4)}</code></td><td>\${c.billing_day ?? '—'}</td><td>\${c.due_day ?? '—'}</td><td>\${c.credit_limit ? '₹' + Number(c.credit_limit).toLocaleString('en-IN') : '—'}</td><td><button class="btn danger" data-card-del="\${c.id}" style="padding:3px 7px;font-size:11px">Del</button></td>\`;
+      tr.innerHTML = \`<td>\${esc(c.bank)}</td><td>\${esc(c.nickname)}</td><td><code>XX\${esc(c.last4)}</code></td><td>\${bl.statementTotalDue != null ? '₹' + Math.round(bl.statementTotalDue).toLocaleString('en-IN') + (bl.pdfVerified ? ' <span class="tag ok">PDF</span>' : '') : '—'}</td><td>₹\${Math.round(bl.unbilledSpend || 0).toLocaleString('en-IN')}</td><td><b>₹\${Math.round(bl.estimatedOutstanding || 0).toLocaleString('en-IN')}</b></td><td><button class="btn danger" data-card-del="\${c.id}" style="padding:3px 7px;font-size:11px">Del</button></td>\`;
       cb.appendChild(tr);
     }
     cb.querySelectorAll('[data-card-del]').forEach((b) => b.addEventListener('click', async () => {
@@ -612,7 +615,7 @@ async function refreshFinance() {
     const bb = $('billBody'); bb.innerHTML = '';
     for (const b of (billRes.bills || [])) {
       const tr = document.createElement('tr');
-      tr.innerHTML = \`<td>\${esc(b.biller)}</td><td>₹\${Math.round(b.amount).toLocaleString('en-IN')}</td><td>\${esc(b.due_date || '—')}</td><td><code>\${esc(b.account_mask || '—')}</code></td><td><span class="tag \${b.status === 'paid' ? 'ok' : ''}">\${esc(b.status)}</span></td><td>\${b.status === 'open' ? \`<button class="btn secondary" data-bill-paid="\${b.id}" style="padding:3px 7px;font-size:11px">Mark Paid</button>\` : ''}</td>\`;
+      tr.innerHTML = \`<td>\${esc(b.biller)}\${b.pdf_verified ? ' <span class="tag ok">PDF</span>' : ''}</td><td>₹\${Number(b.amount).toLocaleString('en-IN')}</td><td>\${b.min_due != null ? '₹' + Number(b.min_due).toLocaleString('en-IN') : '—'}</td><td>\${esc(b.due_date || '—')}</td><td><code>\${esc(b.account_mask || '—')}</code></td><td><span class="tag \${b.status === 'paid' ? 'ok' : ''}">\${esc(b.status)}</span></td><td>\${b.status === 'open' ? \`<button class="btn secondary" data-bill-paid="\${b.id}" style="padding:3px 7px;font-size:11px">Mark Paid</button>\` : ''}</td>\`;
       bb.appendChild(tr);
     }
     bb.querySelectorAll('[data-bill-paid]').forEach((b) => b.addEventListener('click', async () => {

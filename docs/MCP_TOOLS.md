@@ -1,4 +1,4 @@
-# MYSOUL MCP Tool Reference (180 Tools)
+# MYSOUL MCP Tool Reference (181 Tools)
 
 All tools are exposed over both:
 * **MCP Streamable HTTP:** `POST /mcp`
@@ -186,3 +186,4 @@ All tools are exposed over both:
 | finance | `finance_sync_sheet` | | Export Finance Dashboard to Google Sheet in `omwaman1@gmail.com` |
 | finance | `db_backup_now` | | Upload AES-256-GCM encrypted SQLite backup to `omwaman1` Google Drive |
 | telegram | `telegram_send_briefing` | | Generate and send morning briefing to locked Telegram chat |
+| finance | `finance_card_balances` | | Exact latest credit card bill (PDF-verified) + running unbilled spend & estimated outstanding per card |

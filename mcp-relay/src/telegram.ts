@@ -406,8 +406,12 @@ export class TelegramBot {
           if (!bills.length) {
             await this.sendMessage(chatId, "✅ No open bills recorded. Run /scan to check latest statements.");
           } else {
-            const lines = bills.slice(0, 15).map((b) => `• ${b.biller}: ${fmtInr(b.amount)}${b.due_date ? ` (due ${b.due_date})` : ""}`);
-            await this.sendMessage(chatId, `🧾 Open Bills (${bills.length}):\n${lines.join("\n")}`);
+            const lines = bills.slice(0, 15).map((b) => {
+              const tag = b.pdf_verified ? " [PDF]" : "";
+              const min = b.min_due != null ? ` · min ${fmtInr(b.min_due)}` : "";
+              return `• ${b.biller}${tag}: ${fmtInr(b.amount)}${min}${b.due_date ? ` (due ${b.due_date})` : ""}`;
+            });
+            await this.sendMessage(chatId, `🧾 Open Bills (${bills.length}):\n${lines.join("\n")}\n\nTip: for locked statement PDFs, save password locally via:\n/vault add pdf-pw-<bank> | <password> (never sent to AI)`);
           }
           break;
         }
@@ -446,13 +450,31 @@ export class TelegramBot {
               dueDay: parts[4] ? Number(parts[4].replace(/\D/g, "")) : undefined,
               creditLimit: parts[5] ? Number(parts[5].replace(/[^\d.]/g, "")) : undefined,
             });
-            await this.sendMessage(chatId, `✅ Saved masked card: ${card.bank} ${card.nickname} (XX${card.last4}), due day ${card.due_day ?? "—"}`);
+            await this.sendMessage(chatId, `✅ Saved masked card: ${card.bank} ${card.nickname} (XX${card.last4}), bill day ${card.billing_day ?? "—"}, due day ${card.due_day ?? "—"}`);
           } else {
-            const cards = this.deps.finance.listCards();
-            const body = cards.length
-              ? cards.map((c) => `• #${c.id} ${c.bank} ${c.nickname} (XX${c.last4}) — bill day ${c.billing_day ?? "—"}, due day ${c.due_day ?? "—"}`).join("\n")
-              : "No cards added yet.";
-            await this.sendMessage(chatId, `💳 Masked Cards (no CVV/PAN):\n${body}\n\nAdd: /cards add Bank | Nickname | 1234 | 5 | 25 | 100000`);
+            const bals = this.deps.finance.getCardBalances() as Array<{
+              mask: string;
+              bank: string;
+              nickname: string;
+              statementTotalDue: number | null;
+              minDue: number | null;
+              dueDate: string | null;
+              pdfVerified: boolean;
+              unbilledSpend: number;
+              estimatedOutstanding: number;
+            }>;
+            const body = bals.length
+              ? bals
+                  .map(
+                    (c) =>
+                      `• ${c.nickname} (${c.mask})${c.pdfVerified ? " [PDF]" : ""}\n  Bill: ${c.statementTotalDue != null ? fmtInr(c.statementTotalDue) : "—"}${c.minDue != null ? ` (min ${fmtInr(c.minDue)})` : ""}${c.dueDate ? ` · Due: ${c.dueDate}` : ""}\n  Unbilled: ${fmtInr(c.unbilledSpend)} · Est. Total: ${fmtInr(c.estimatedOutstanding)}`,
+                  )
+                  .join("\n")
+              : "No cards tracked yet.";
+            await this.sendMessage(
+              chatId,
+              `💳 Cards & Balances (masked, no CVV/PAN):\n${body}\n\nAdd: /cards add Bank | Nickname | 1234 | billDay | dueDay | limit\nLocked PDF pw (local only): /vault add pdf-pw-hdfc | <pw>`,
+            );
           }
           break;
         }

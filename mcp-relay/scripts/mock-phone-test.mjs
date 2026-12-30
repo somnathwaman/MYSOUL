@@ -75,7 +75,7 @@ async function run() {
   const headers = { Authorization: `Bearer ${API_KEY}`, "Content-Type": "application/json" };
   const status = await fetch(`${BASE}/api/status`, { headers }).then((r) => r.json());
   assert(status.connected === true, "phone should be connected");
-  assert(status.toolCount >= 180, `expected >= 180 tools, got ${status.toolCount}`);
+  assert(status.toolCount >= 181, `expected >= 181 tools, got ${status.toolCount}`);
   console.log(`[PASS] /api/status connected=true, tools=${status.toolCount}`);
 
   // 4b. Verify server-side Gmail tool responds cleanly even without OAuth configured

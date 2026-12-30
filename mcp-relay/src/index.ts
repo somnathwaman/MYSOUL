@@ -34,7 +34,7 @@ const yt = new YouTubeManager(gmail);
 const db = new MySoulDB({ apiKey: API_KEY });
 const vault = new PrivateVault(db);
 const memory = new MemoryManager(db);
-const finance = new FinanceManager(db, gmail, bridge);
+const finance = new FinanceManager(db, gmail, bridge, vault);
 const gemini = new AiRouter(db);
 const app = express();
 app.use(cors({ origin: true, credentials: true }));
@@ -165,7 +165,7 @@ telegram = new TelegramBot({
 
 function createMcpServer(): Server {
   const server = new Server(
-    { name: "mysoul-android-companion", version: "3.1.0" },
+    { name: "mysoul-android-companion", version: "3.2.0" },
     { capabilities: { tools: {} } },
   );
 
@@ -216,7 +216,7 @@ function createMcpServer(): Server {
 app.get("/health", (_req, res) => {
   res.json({
     ok: true,
-    version: "3.1.0",
+    version: "3.2.0",
     phoneConnected: bridge.isConnected(),
     gmailAccounts: gmail.listAccountsPublic().length,
     telegramRunning: telegram.getStatus().running,
@@ -430,7 +430,11 @@ app.post("/api/finance/sync-sheet", requireAuth, async (_req, res) => {
 });
 
 app.get("/api/finance/cards", requireAuth, (_req, res) => {
-  res.json({ cards: finance.listCards() });
+  res.json({ cards: finance.listCards(), cardBalances: finance.getCardBalances() });
+});
+
+app.get("/api/finance/card-balances", requireAuth, (_req, res) => {
+  res.json({ cardBalances: finance.getCardBalances() });
 });
 
 app.post("/api/finance/cards", requireAuth, (req, res) => {
@@ -549,7 +553,7 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`[mysoul-relay] v3.1.0 listening on http://0.0.0.0:${PORT}`);
+  console.log(`[mysoul-relay] v3.2.0 listening on http://0.0.0.0:${PORT}`);
   console.log(`  MCP endpoint : POST /mcp (${bridge.getTools().length} tools)`);
   console.log(`  REST API     : GET /api/tools, POST /api/tools/:name`);
   console.log(`  Phone WS     : GET /ws/phone`);

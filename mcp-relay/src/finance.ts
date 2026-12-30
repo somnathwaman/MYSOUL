@@ -12,6 +12,8 @@ import {
   type TripOrderRow,
 } from "./db.js";
 import type { GmailManager } from "./gmail.js";
+import type { PrivateVault } from "./vault.js";
+import { detectBank, extractTextFromPdfBuffer, parseStatementText } from "./statement_pdf.js";
 
 const DEFAULT_FINANCE_ACCOUNT = "omwaman1@gmail.com";
 
@@ -23,6 +25,7 @@ const HANDLED_TOOLS = new Set([
   "finance_trips_orders",
   "finance_subscriptions",
   "finance_cards_manage",
+  "finance_card_balances",
   "finance_sync_sheet",
   "db_backup_now",
 ]);
@@ -149,6 +152,7 @@ export class FinanceManager {
     private readonly store: MySoulDB,
     private readonly gmail: GmailManager,
     private readonly bridge: PhoneBridge,
+    private readonly vault?: PrivateVault,
   ) {}
 
   isFinanceTool(name: string): boolean {
@@ -183,6 +187,9 @@ export class FinanceManager {
     const errors: string[] = [];
     const sourcesUsed: string[] = [];
 
+    let pdfParsed = 0;
+    const pdfLockedBanks = new Set<string>();
+
     // 1. Scan omwaman1 Gmail (read-only)
     if (includeEmail) {
       try {
@@ -202,20 +209,100 @@ export class FinanceManager {
           emailsScanned++;
           const combinedHeader = `${m.subject ?? ""}\n${m.from ?? ""}\n${m.snippet ?? ""}`;
           let body = combinedHeader;
+          let attachments: Array<{ attachmentId: string; filename: string; mimeType: string; size: number }> = [];
+          const parsedDate = m.date ? new Date(m.date) : new Date();
+          const isoDate = Number.isNaN(parsedDate.getTime()) ? istNowDate() : parsedDate.toISOString().slice(0, 10);
+
           // Fetch full message only for statement/bill/PNR candidates to stay fast & light on API calls
           if (/(due|statement|pnr|irctc|flight|booking|bill|invoice|renewal|autopay)/i.test(combinedHeader)) {
             const full = await this.gmail.callTool("gmail_read", { account: accountRef, id: m.id });
             if (full.ok && full.content?.[0]?.text) {
               try {
-                const emailObj = JSON.parse(full.content[0].text) as { bodyText?: string; snippet?: string; subject?: string; from?: string; date?: string };
-                body = `${emailObj.subject ?? m.subject ?? ""}\n${emailObj.from ?? m.from ?? ""}\n${(emailObj.bodyText ?? emailObj.snippet ?? m.snippet ?? "").slice(0, 2500)}`;
+                const emailObj = JSON.parse(full.content[0].text) as {
+                  body?: string;
+                  bodyText?: string;
+                  snippet?: string;
+                  subject?: string;
+                  from?: string;
+                  attachments?: Array<{ attachmentId: string; filename: string; mimeType: string; size: number }>;
+                };
+                const emailBody = emailObj.body ?? emailObj.bodyText ?? emailObj.snippet ?? m.snippet ?? "";
+                body = `${emailObj.subject ?? m.subject ?? ""}\n${emailObj.from ?? m.from ?? ""}\n${emailBody.slice(0, 4000)}`;
+                attachments = emailObj.attachments ?? [];
               } catch {
                 // stick with snippet
               }
             }
           }
-          const parsedDate = m.date ? new Date(m.date) : new Date();
-          const isoDate = Number.isNaN(parsedDate.getTime()) ? istNowDate() : parsedDate.toISOString().slice(0, 10);
+
+          // Parse attached credit card statement PDFs locally (zero LLM calls, temp file deleted immediately)
+          const isStmtCandidate = /(statement|credit\s*card|total.*due|bill)/i.test(combinedHeader);
+          if (isStmtCandidate && attachments.length > 0) {
+            const pdfs = attachments.filter(
+              (a) => a.mimeType === "application/pdf" || a.filename.toLowerCase().endsWith(".pdf"),
+            );
+            for (const att of pdfs.slice(0, 2)) {
+              if (att.size > 8 * 1024 * 1024) continue;
+              const dl = await this.gmail.callTool("gmail_attachment_download", {
+                account: accountRef,
+                messageId: m.id,
+                attachmentId: att.attachmentId,
+              });
+              if (!dl.ok || !dl.content?.[0]?.text) continue;
+              try {
+                const dlObj = JSON.parse(dl.content[0].text) as { base64?: string };
+                if (!dlObj.base64) continue;
+                const pdfBuf = Buffer.from(dlObj.base64, "base64");
+                const bankHint = `${m.from ?? ""} ${m.subject ?? ""} ${att.filename}`;
+                const last4Hint = parseAccountMask(body).replace(/^XX/, "");
+                const ext = extractTextFromPdfBuffer(pdfBuf, { vault: this.vault, bankHint, last4Hint });
+                if (ext.ok) {
+                  const stmt = parseStatementText(ext.text, isoDate, bankHint);
+                  if (stmt) {
+                    const billerName = `${stmt.bank.toUpperCase()} Card${stmt.last4 ? ` XX${stmt.last4}` : ""}`;
+                    const mask = stmt.last4 ? `XX${stmt.last4}` : "";
+                    const dedupeKey = dedupeHash(`pdfbill|${stmt.bank}|${mask}|${stmt.statementDate}|${stmt.dueDate}`);
+                    this.store.db
+                      .prepare(
+                        `INSERT INTO bills
+                         (dedupe_key, biller, category, amount, min_due, due_date, statement_date, credit_limit, available_limit, pdf_verified, account_mask, status, calendar_event_id, source, created_at, updated_at)
+                         VALUES (?, ?, 'Credit Card', ?, ?, ?, ?, ?, ?, 1, ?, 'open', '', ?, ?, ?)
+                         ON CONFLICT(dedupe_key) DO UPDATE SET
+                           amount = excluded.amount,
+                           min_due = COALESCE(excluded.min_due, bills.min_due),
+                           due_date = CASE WHEN excluded.due_date != '' THEN excluded.due_date ELSE bills.due_date END,
+                           credit_limit = COALESCE(excluded.credit_limit, bills.credit_limit),
+                           available_limit = COALESCE(excluded.available_limit, bills.available_limit),
+                           pdf_verified = 1,
+                           updated_at = excluded.updated_at`,
+                      )
+                      .run(
+                        dedupeKey,
+                        billerName,
+                        stmt.totalDue,
+                        stmt.minDue,
+                        stmt.dueDate,
+                        stmt.statementDate,
+                        stmt.creditLimit,
+                        stmt.availableLimit,
+                        mask,
+                        `gmail-pdf:${accountRef}`,
+                        Date.now(),
+                        Date.now(),
+                      );
+                    pdfParsed++;
+                    billsAdded++;
+                  }
+                } else if (ext.locked) {
+                  const slug = detectBank(bankHint) || "default";
+                  pdfLockedBanks.add(`pdf-pw-${slug}`);
+                }
+              } catch {
+                // skip unreadable PDF cleanly
+              }
+            }
+          }
+
           const res = this.ingestText({
             source: `gmail:${accountRef}`,
             sender: m.from ?? "",
@@ -285,7 +372,8 @@ export class FinanceManager {
     }
 
     const durationMs = Date.now() - started;
-    const summary = `Scanned ${emailsScanned} emails, ${smsScanned} SMS -> +${txAdded} tx, +${billsAdded} bills, +${tripsAdded} trips/orders, ${subsUpdated} subscriptions${calendarCreated ? `, +${calendarCreated} cal reminders` : ""}`;
+    const lockedHints = [...pdfLockedBanks];
+    const summary = `Scanned ${emailsScanned} emails (${pdfParsed} PDFs parsed${lockedHints.length ? `, ${lockedHints.length} locked: add ${lockedHints.join("/")}` : ""}), ${smsScanned} SMS -> +${txAdded} tx, +${billsAdded} bills, +${tripsAdded} trips/orders, ${subsUpdated} subscriptions${calendarCreated ? `, +${calendarCreated} cal reminders` : ""}`;
     this.store.db
       .prepare(
         `INSERT INTO scan_runs (ts, sources, emails_scanned, sms_scanned, tx_added, bills_added, trips_added, subs_updated, duration_ms, summary, error)
@@ -309,6 +397,8 @@ export class FinanceManager {
       ok: true,
       sources: sourcesUsed,
       emailsScanned,
+      pdfParsed,
+      pdfLockedVaultLabels: lockedHints,
       smsScanned,
       txAdded,
       billsAdded,
@@ -520,7 +610,96 @@ export class FinanceManager {
       openBillsCount: openBills.length,
       openBillsTotal: Math.round(openBills.reduce((a, b) => a + b.amount, 0) * 100) / 100,
       upcomingBills: openBills.slice(0, 5),
+      cardBalances: this.getCardBalances(),
     };
+  }
+
+  /**
+   * Computes exact latest generated bill + running unbilled spend estimate per card mask.
+   * Uses registered cards plus any auto-discovered credit card masks (XX1234) from bills.
+   */
+  getCardBalances() {
+    const today = istNowDate();
+    const cards = this.listCards();
+    const billRows = this.store.db
+      .prepare("SELECT * FROM bills WHERE category = 'Credit Card' ORDER BY CASE WHEN statement_date != '' THEN statement_date ELSE due_date END DESC, id DESC")
+      .all() as unknown as BillRow[];
+
+    const masks = new Map<string, { bank: string; nickname: string; last4: string; billingDay: number | null; dueDay: number | null; creditLimit: number | null }>();
+    for (const c of cards) {
+      masks.set(`XX${c.last4}`, {
+        bank: c.bank,
+        nickname: c.nickname,
+        last4: c.last4,
+        billingDay: c.billing_day,
+        dueDay: c.due_day,
+        creditLimit: c.credit_limit,
+      });
+    }
+    for (const b of billRows) {
+      if (b.account_mask && /^XX\d{4}$/.test(b.account_mask) && !masks.has(b.account_mask)) {
+        masks.set(b.account_mask, {
+          bank: b.biller.split(" ")[0] || "Card",
+          nickname: b.biller,
+          last4: b.account_mask.slice(2),
+          billingDay: null,
+          dueDay: null,
+          creditLimit: b.credit_limit ?? null,
+        });
+      }
+    }
+
+    const out: Array<Record<string, unknown>> = [];
+    for (const [mask, meta] of masks.entries()) {
+      const latestBill = billRows.find((b) => b.account_mask === mask) ?? null;
+      let cycleStart = latestBill?.statement_date || "";
+      if (!cycleStart && meta.billingDay) {
+        const y = Number(today.slice(0, 4));
+        const m = Number(today.slice(5, 7));
+        const d = Number(today.slice(8, 10));
+        const dt = d >= meta.billingDay
+          ? new Date(Date.UTC(y, m - 1, Math.min(28, meta.billingDay)))
+          : new Date(Date.UTC(y, m - 2, Math.min(28, meta.billingDay)));
+        cycleStart = dt.toISOString().slice(0, 10);
+      }
+      if (!cycleStart) {
+        cycleStart = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+      }
+
+      const txRows = this.store.db
+        .prepare("SELECT direction, amount, note, occurred_at FROM transactions WHERE account_mask = ? AND occurred_at >= ?")
+        .all(mask, cycleStart) as Array<{ direction: string; amount: number; note: string; occurred_at: string }>;
+
+      let unbilledSpend = 0;
+      let paymentsSince = 0;
+      for (const t of txRows) {
+        if (t.direction === "debit") unbilledSpend += t.amount;
+        else if (/payment|bill\s*pay|cred|cheq|received|neft|imps|thank/i.test(t.note)) paymentsSince += t.amount;
+      }
+
+      const statementDue = latestBill?.status === "open" ? latestBill.amount : 0;
+      const estimatedOutstanding = Math.max(0, Math.round((statementDue + unbilledSpend - paymentsSince) * 100) / 100);
+      const limit = latestBill?.credit_limit ?? meta.creditLimit ?? null;
+
+      out.push({
+        mask,
+        bank: meta.bank,
+        nickname: meta.nickname,
+        statementDate: latestBill?.statement_date || null,
+        dueDate: latestBill?.due_date || null,
+        statementTotalDue: latestBill ? latestBill.amount : null,
+        minDue: latestBill?.min_due ?? null,
+        statementStatus: latestBill?.status ?? "none",
+        pdfVerified: Boolean(latestBill?.pdf_verified),
+        cycleStart,
+        unbilledSpend: Math.round(unbilledSpend * 100) / 100,
+        paymentsSinceStatement: Math.round(paymentsSince * 100) / 100,
+        estimatedOutstanding,
+        creditLimit: limit,
+        availableLimit: latestBill?.available_limit ?? (limit != null ? Math.max(0, Math.round((limit - estimatedOutstanding) * 100) / 100) : null),
+      });
+    }
+    return out;
   }
 
   listTransactions(opts: { month?: string; category?: string; limit?: number } = {}): TransactionRow[] {
@@ -911,6 +1090,9 @@ export class FinanceManager {
         case "finance_subscriptions":
           data = { subscriptions: this.listSubscriptions() };
           break;
+        case "finance_card_balances":
+          data = { cardBalances: this.getCardBalances() };
+          break;
         case "finance_cards_manage": {
           const action = String(args.action ?? "list");
           if (action === "add") {
@@ -923,12 +1105,12 @@ export class FinanceManager {
               creditLimit: args.creditLimit != null ? Number(args.creditLimit) : undefined,
               notes: typeof args.notes === "string" ? args.notes : undefined,
             });
-            data = { added: card, cards: this.listCards() };
+            data = { added: card, cards: this.listCards(), cardBalances: this.getCardBalances() };
           } else if (action === "delete") {
             const deleted = this.deleteCard(Number(args.id));
-            data = { deleted, cards: this.listCards() };
+            data = { deleted, cards: this.listCards(), cardBalances: this.getCardBalances() };
           } else {
-            data = { cards: this.listCards() };
+            data = { cards: this.listCards(), cardBalances: this.getCardBalances() };
           }
           break;
         }
