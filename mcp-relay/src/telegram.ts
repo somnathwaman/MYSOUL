@@ -684,7 +684,7 @@ export class TelegramBot {
 
     // Unread email count (omwaman1) — count only, no private subjects
     try {
-      const unread = await this.deps.gmail.callTool("gmail_search", { account: "omwaman1@gmail.com", query: "is:unread newer_than:2d", maxResults: 20 });
+      const unread = await this.deps.gmail.callTool("gmail_search", { account: "omwaman1@gmail.com", q: "is:unread newer_than:2d", maxResults: 20 });
       if (unread.ok && unread.content?.[0]?.text) {
         const parsed = JSON.parse(unread.content[0].text) as { messages?: unknown[] };
         lines.push(`\n📬 Unread emails (last 2d, omwaman1): ${(parsed.messages ?? []).length}`);

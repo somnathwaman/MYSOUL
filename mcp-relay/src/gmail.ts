@@ -276,7 +276,8 @@ export class GmailManager {
 
       case "gmail_search": {
         const params = new URLSearchParams();
-        if (typeof args.q === "string" && args.q.trim()) params.set("q", args.q.trim());
+        const qVal = typeof args.q === "string" && args.q.trim() ? args.q.trim() : typeof args.query === "string" && args.query.trim() ? args.query.trim() : "";
+        if (qVal) params.set("q", qVal);
         const maxResults = Math.min(100, Math.max(1, Number(args.maxResults ?? 20)));
         params.set("maxResults", String(maxResults));
         if (typeof args.pageToken === "string" && args.pageToken.trim()) params.set("pageToken", args.pageToken.trim());

@@ -197,8 +197,8 @@ export class FinanceManager {
           '(debited OR credited OR UPI OR "statement" OR "bill due" OR "payment due" OR PNR OR IRCTC OR "order shipped" OR "out for delivery" OR "subscription" OR "auto-pay" OR "invoice") newer_than:60d';
         const searchRes = await this.gmail.callTool("gmail_search", {
           account: accountRef,
-          query,
-          maxResults: maxEmails,
+          q: query,
+          maxResults: Math.min(30, maxEmails),
         });
         if (!searchRes.ok) throw new Error(searchRes.error || "gmail_search failed");
         const parsed = JSON.parse(searchRes.content?.[0]?.text ?? "{}") as { messages?: Array<{ id: string; subject?: string; from?: string; date?: string; snippet?: string }> };
