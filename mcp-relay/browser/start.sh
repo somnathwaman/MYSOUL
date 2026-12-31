@@ -10,6 +10,17 @@ if [ -n "${RDP_PASS:-}" ]; then
   echo "alpha:${RDP_PASS}" | chpasswd
 fi
 
+# Make Xvnc the default xrdp session
+python3 -c '
+import re
+from pathlib import Path
+p = Path("/etc/xrdp/xrdp.ini")
+if p.exists():
+    txt = p.read_text()
+    txt = re.sub(r"\n\[(?:Xorg|vnc-any|neutrinordp-any)\][\s\S]*?(?=\n\[|\Z)", "", txt)
+    p.write_text(txt)
+'
+
 # Start xrdp (port 3389) for Windows Remote Desktop clients
 rm -f /var/run/xrdp/xrdp-sesman.pid /var/run/xrdp/xrdp.pid || true
 mkdir -p /var/run/xrdp
