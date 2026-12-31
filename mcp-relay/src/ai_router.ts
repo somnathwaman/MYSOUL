@@ -207,7 +207,7 @@ function selectToolsForMessage(allTools: ToolDefinition[], userText: string, rec
 
 interface ProviderSlot {
   id: string;
-  provider: "openrouter" | "groq" | "custom" | "gemini";
+  provider: "nvidia" | "openrouter" | "groq" | "custom" | "gemini";
   label: string;
   baseUrl: string;
   apiKey: string;
@@ -303,6 +303,30 @@ export class AiRouter {
 
     const siteUrl = `https://${(process.env.VPS_DOMAIN ?? "137.23.45.234.sslip.io").trim()}`;
     void siteUrl;
+
+    // 0. NVIDIA NIM (Primary when configured — supports multiple keys & models)
+    const nvKeys = parseKeyList(process.env.NVIDIA_API_KEY, process.env.NVIDIA_API_KEYS);
+    const nvModels = parseKeyList(process.env.NVIDIA_MODEL || "nvidia/nemotron-3-ultra-550b-a55b", process.env.NVIDIA_MODELS);
+    let nvIdx = 0;
+    for (const model of nvModels) {
+      for (const key of nvKeys) {
+        if (nvIdx >= 8) break;
+        nvIdx++;
+        this.slots.push({
+          id: `nvidia-${nvIdx}`,
+          provider: "nvidia",
+          label: `NVIDIA #${nvIdx}`,
+          baseUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
+          apiKey: key,
+          model,
+          cooldownUntil: 0,
+          lastError: "",
+          lastUsedAt: 0,
+          successCount: 0,
+          errorCount: 0,
+        });
+      }
+    }
 
     // 1. OpenRouter (supports multiple keys & multiple fallback models)
     const orKeys = parseKeyList(process.env.OPENROUTER_API_KEY, process.env.OPENROUTER_API_KEYS);
@@ -402,7 +426,7 @@ export class AiRouter {
   }
 
   setPreferredMode(mode: string): string {
-    const allowed = new Set(["auto", "openrouter", "groq", "custom", "gemini"]);
+    const allowed = new Set(["auto", "nvidia", "openrouter", "groq", "custom", "gemini"]);
     const clean = mode.trim().toLowerCase();
     const final = allowed.has(clean) ? clean : "auto";
     this.store.setSetting("ai_provider_pref", final);
@@ -611,7 +635,7 @@ export class AiRouter {
         model: slot.model,
         messages,
         temperature: 0.4,
-        max_tokens: 2048,
+        max_tokens: 4096,
         ...(toolsEnabled ? { tools: toolsPayload, tool_choice: "auto" } : {}),
       };
 
