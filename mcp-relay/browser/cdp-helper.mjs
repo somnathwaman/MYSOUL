@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import http from "node:http";
 import net from "node:net";
@@ -147,6 +148,22 @@ const server = http.createServer(async (req, res) => {
     } catch {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: false, topOffset: 84, activeEditable: false, rects: [] }));
+    }
+    return;
+  }
+  if (req.url?.startsWith("/api/launch-antigravity")) {
+    try {
+      const child = spawn("antigravity-app", ["--no-sandbox", "--disable-gpu"], {
+        env: { ...process.env, DISPLAY: process.env.DISPLAY || ":99" },
+        detached: true,
+        stdio: "ignore",
+      });
+      child.unref();
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    } catch (err) {
+      res.writeHead(500, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: String(err) }));
     }
     return;
   }

@@ -12,8 +12,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-liberation \
     fonts-noto-color-emoji \
     ca-certificates \
+    curl \
+    gnupg \
     dbus-x11 \
     procps \
+  && mkdir -p /etc/apt/keyrings \
+  && curl -fsSL https://us-central1-apt.pkg.dev/doc/repo-signing-key.gpg \
+     | gpg --dearmor --yes -o /etc/apt/keyrings/antigravity-repo-key.gpg \
+  && echo "deb [signed-by=/etc/apt/keyrings/antigravity-repo-key.gpg] https://us-central1-apt.pkg.dev/projects/antigravity-auto-updater-dev/ antigravity-app-debian main" \
+     > /etc/apt/sources.list.d/antigravity-app.list \
+  && apt-get update && apt-get install -y --no-install-recommends antigravity-app \
   && rm -rf /var/lib/apt/lists/*
 
 RUN useradd -m -s /bin/bash -u 1000 chrome \

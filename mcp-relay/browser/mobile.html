@@ -48,6 +48,7 @@
   <button id="escBtn" class="btn">Press Esc</button>
   <button id="pasteBtn" class="btn">Paste Text</button>
   <button id="fitBtn" class="btn">Desktop View (1280x800)</button>
+  <button id="antigravityBtn" class="btn">Open Antigravity Desktop</button>
   <button id="classicBtn" class="btn">Classic noVNC UI</button>
 </div>
 
@@ -361,6 +362,13 @@ fitBtn.addEventListener('click', () => {
     }
   }
   setStatus(desktopMode ? 'Desktop scaled view' : 'Auto-fit mobile screen', true);
+});
+document.getElementById('antigravityBtn').addEventListener('click', async () => {
+  moreMenu.classList.remove('open');
+  setStatus('Launching Antigravity Desktop...', true);
+  try {
+    await fetch('/r/api/launch-antigravity', { method: 'POST' });
+  } catch {}
 });
 document.getElementById('classicBtn').addEventListener('click', () => {
   location.href = '/r/vnc.html?autoconnect=true&resize=remote&path=r/websockify';
