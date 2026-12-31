@@ -32,9 +32,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && chmod +x /etc/xrdp/startwm.sh \
   && rm -rf /var/lib/apt/lists/*
 
-RUN useradd -m -s /bin/bash -u 1000 chrome \
+RUN useradd -m -d /home/chrome -s /bin/bash -u 1000 alpha \
   && mkdir -p /home/chrome/.config/chromium /home/chrome/Desktop \
-  && chown -R chrome:chrome /home/chrome
+  && chown -R alpha:alpha /home/chrome
 
 COPY start.sh /usr/local/bin/start.sh
 COPY cdp-helper.mjs /usr/local/bin/cdp-helper.mjs

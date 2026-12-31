@@ -5,9 +5,9 @@ export DISPLAY="${DISPLAY:-:99}"
 SCREEN_RES="${SCREEN_RES:-1366x868}"
 START_URL="${START_URL:-https://www.google.com}"
 
-# Configure PAM password for RDP login (user: chrome) if RDP_PASS is provided
+# Configure PAM password for RDP login (user: alpha) if RDP_PASS is provided
 if [ -n "${RDP_PASS:-}" ]; then
-  echo "chrome:${RDP_PASS}" | chpasswd
+  echo "alpha:${RDP_PASS}" | chpasswd
 fi
 
 # Start xrdp (port 3389) for Windows Remote Desktop clients
@@ -16,10 +16,10 @@ mkdir -p /var/run/xrdp
 /usr/sbin/xrdp-sesman || true
 /usr/sbin/xrdp || true
 
-chown -R chrome:chrome /home/chrome
+chown -R alpha:alpha /home/chrome
 rm -f /tmp/.X99-lock /tmp/.X11-unix/X99 || true
 
-gosu chrome Xtigervnc "$DISPLAY" \
+gosu alpha Xtigervnc "$DISPLAY" \
   -geometry "$SCREEN_RES" \
   -depth 24 \
   -rfbport 5900 \
@@ -54,12 +54,12 @@ Icon=web-browser
 Terminal=false
 EOF
 chmod +x /home/chrome/Desktop/*.desktop
-chown -R chrome:chrome /home/chrome/Desktop
+chown -R alpha:alpha /home/chrome/Desktop
 
-gosu chrome dbus-launch --exit-with-session startxfce4 &
-gosu chrome unclutter -idle 0 -root &
-gosu chrome websockify --web=/usr/share/novnc 6080 localhost:5900 &
-gosu chrome node /usr/local/bin/cdp-helper.mjs &
+gosu alpha dbus-launch --exit-with-session startxfce4 &
+gosu alpha unclutter -idle 0 -root &
+gosu alpha websockify --web=/usr/share/novnc 6080 localhost:5900 &
+gosu alpha node /usr/local/bin/cdp-helper.mjs &
 
 sleep 2
 
@@ -69,7 +69,7 @@ MOBILE_UA="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, l
 
 # Keep Chromium running on :99 for /r; if closed, reopen cleanly
 while true; do
-  gosu chrome chromium \
+  gosu alpha chromium \
     --no-sandbox \
     --disable-dev-shm-usage \
     --disable-gpu \
