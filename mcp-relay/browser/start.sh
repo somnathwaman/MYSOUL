@@ -48,12 +48,13 @@ Exec=antigravity-app --no-sandbox --disable-gpu
 Icon=utilities-terminal
 Terminal=false
 EOF
-cat > /home/chrome/Desktop/Chromium.desktop <<'EOF'
+rm -f /home/chrome/Desktop/Chromium.desktop
+cat > /home/chrome/Desktop/Chrome.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=Chromium
-Exec=chromium --no-sandbox --disable-dev-shm-usage --disable-gpu --touch-events=enabled --enable-viewport --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 --user-data-dir=/home/chrome/.config/chromium/profile
-Icon=web-browser
+Name=Google Chrome
+Exec=google-chrome --no-sandbox --disable-dev-shm-usage --disable-gpu --touch-events=enabled --enable-viewport --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 --user-data-dir=/home/chrome/.config/chromium/profile
+Icon=google-chrome
 Terminal=false
 EOF
 cat > /home/chrome/Desktop/Firefox.desktop <<'EOF'
@@ -78,9 +79,9 @@ trap 'kill "$VNC_PID" 2>/dev/null || true' EXIT
 
 MOBILE_UA="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
-# Keep Chromium running on :99 for /r; if closed, reopen cleanly
+# Keep Google Chrome running on :99 for /r; if closed, reopen cleanly
 while true; do
-  gosu alpha chromium \
+  gosu alpha google-chrome \
     --no-sandbox \
     --disable-dev-shm-usage \
     --disable-gpu \

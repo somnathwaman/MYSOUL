@@ -3,7 +3,6 @@ FROM debian:bookworm-slim
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    chromium \
     tigervnc-standalone-server \
     xfce4 \
     xfce4-terminal \
@@ -26,7 +25,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
      | gpg --dearmor --yes -o /etc/apt/keyrings/antigravity-repo-key.gpg \
   && echo "deb [signed-by=/etc/apt/keyrings/antigravity-repo-key.gpg] https://us-central1-apt.pkg.dev/projects/antigravity-auto-updater-dev/ antigravity-app-debian main" \
      > /etc/apt/sources.list.d/antigravity-app.list \
-  && apt-get update && apt-get install -y --no-install-recommends antigravity-app \
+  && curl -fsSL https://dl.google.com/linux/linux_signing_key.pub \
+     | gpg --dearmor --yes -o /etc/apt/keyrings/google-chrome.gpg \
+  && echo "deb [arch=arm64 signed-by=/etc/apt/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" \
+     > /etc/apt/sources.list.d/google-chrome.list \
+  && apt-get update && apt-get install -y --no-install-recommends antigravity-app google-chrome-stable \
   && adduser xrdp ssl-cert || true \
   && printf '#!/bin/sh\nunset DBUS_SESSION_BUS_ADDRESS\nunset XDG_RUNTIME_DIR\nexec dbus-launch --exit-with-session startxfce4\n' > /etc/xrdp/startwm.sh \
   && chmod +x /etc/xrdp/startwm.sh \
