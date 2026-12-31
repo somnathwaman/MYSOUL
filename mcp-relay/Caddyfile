@@ -1,8 +1,8 @@
 {$CADDY_DOMAINS} {
     encode gzip
 
-    redir /r /r/vnc.html?autoconnect=true&resize=remote&path=r/websockify 302
-    redir /r/ /r/vnc.html?autoconnect=true&resize=remote&path=r/websockify 302
+    redir /r /r/mobile.html 302
+    redir /r/ /r/mobile.html 302
 
     handle_path /r* {
         basic_auth {

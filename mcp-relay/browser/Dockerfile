@@ -4,9 +4,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium \
-    xvfb \
+    tigervnc-standalone-server \
     fluxbox \
-    x11vnc \
     novnc \
     websockify \
     fonts-liberation \
@@ -21,7 +20,8 @@ RUN useradd -m -s /bin/bash -u 1000 chrome \
   && chown -R chrome:chrome /home/chrome
 
 COPY start.sh /usr/local/bin/start.sh
-RUN chmod +x /usr/local/bin/start.sh
+COPY mobile.html /usr/share/novnc/mobile.html
+RUN chmod +x /usr/local/bin/start.sh && chmod 644 /usr/share/novnc/mobile.html
 
 USER chrome
 WORKDIR /home/chrome

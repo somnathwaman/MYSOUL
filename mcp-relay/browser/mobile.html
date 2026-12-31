@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<title>MYSOUL Cloud Browser</title>
+<style>
+  :root { --bg: #0b0e14; --bar: #131823; --btn: #1f2737; --accent: #4f8cff; --ok: #22c55e; --text: #e6edf3; --muted: #8b98ad; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  #app { display: flex; flex-direction: column; width: 100%; height: 100dvh; }
+  #screenWrap { flex: 1 1 auto; position: relative; overflow: hidden; background: #000; touch-action: none; }
+  #screen { width: 100%; height: 100%; }
+  #statusBanner { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); background: rgba(19,24,35,.9); border: 1px solid #2b354a; padding: 5px 12px; border-radius: 999px; font-size: 12px; z-index: 20; pointer-events: none; transition: opacity .3s; }
+  #statusBanner.hidden { opacity: 0; }
+  #bar { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: var(--bar); border-top: 1px solid #263044; overflow-x: auto; }
+  .btn { flex: 0 0 auto; height: 36px; padding: 0 10px; border: 1px solid #2c364d; border-radius: 8px; background: var(--btn); color: var(--text); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
+  .btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #kbInput { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }
+  #moreMenu { position: fixed; bottom: 56px; right: 10px; background: var(--bar); border: 1px solid #2c364d; border-radius: 12px; padding: 8px; display: none; flex-direction: column; gap: 6px; z-index: 30; min-width: 190px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  #moreMenu.open { display: flex; }
+  #moreMenu .btn { justify-content: flex-start; width: 100%; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="screenWrap">
+    <div id="screen"></div>
+    <div id="statusBanner">Connecting to Cloud Chromium...</div>
+  </div>
+  <div id="bar">
+    <button id="modeBtn" class="btn active" title="Switch Tap / Trackpad mode">Tap</button>
+    <button id="kbBtn" class="btn" title="Open Keyboard">Keys</button>
+    <button id="urlBtn" class="btn" title="Go to URL">URL</button>
+    <button id="backBtn" class="btn" title="Back">Back</button>
+    <button id="reloadBtn" class="btn" title="Reload">Reload</button>
+    <button id="newTabBtn" class="btn" title="New Tab">+Tab</button>
+    <button id="moreBtn" class="btn" title="More">More</button>
+  </div>
+</div>
+
+<div id="moreMenu">
+  <button id="rclickBtn" class="btn">Right Click (at cursor)</button>
+  <button id="enterBtn" class="btn">Press Enter</button>
+  <button id="escBtn" class="btn">Press Esc</button>
+  <button id="pasteBtn" class="btn">Paste Text</button>
+  <button id="fitBtn" class="btn">Desktop View (1280x800)</button>
+  <button id="classicBtn" class="btn">Classic noVNC UI</button>
+</div>
+
+<input id="kbInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+
+<script type="module">
+import RFB from './core/rfb.js';
+
+const screenEl = document.getElementById('screen');
+const wrapEl = document.getElementById('screenWrap');
+const statusEl = document.getElementById('statusBanner');
+const modeBtn = document.getElementById('modeBtn');
+const kbInput = document.getElementById('kbInput');
+const moreMenu = document.getElementById('moreMenu');
+const fitBtn = document.getElementById('fitBtn');
+
+const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+let touchMode = 'tap'; // 'tap' (direct tap + swipe scroll) or 'trackpad' (drag cursor + tap click)
+let desktopMode = false;
+let rfb = null;
+let curX = 200;
+let curY = 200;
+
+function setStatus(msg, autoHide = false) {
+  statusEl.textContent = msg;
+  statusEl.classList.remove('hidden');
+  if (autoHide) setTimeout(() => statusEl.classList.add('hidden'), 1800);
+}
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+  const url = proto + location.host + '/r/websockify';
+  rfb = new RFB(screenEl, url);
+  rfb.scaleViewport = true;
+  rfb.resizeSession = !desktopMode;
+  rfb.showDotCursor = true;
+  rfb.qualityLevel = 6;
+  rfb.compressionLevel = 2;
+
+  rfb.addEventListener('connect', () => setStatus('Connected', true));
+  rfb.addEventListener('disconnect', (e) => {
+    setStatus(e.detail.clean ? 'Disconnected — reconnecting...' : 'Connection lost — reconnecting...');
+    setTimeout(connect, 2000);
+  });
+}
+connect();
+
+function getCanvas() {
+  return screenEl.querySelector('canvas');
+}
+
+function clientToFb(clientX, clientY) {
+  const c = getCanvas();
+  if (!c) return { x: curX, y: curY };
+  const rect = c.getBoundingClientRect();
+  const rx = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+  const ry = Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)));
+  return {
+    x: Math.round(rx * c.width),
+    y: Math.round(ry * c.height),
+  };
+}
+
+function sendTap(x, y, buttonMask = 1) {
+  if (!rfb) return;
+  curX = x; curY = y;
+  rfb._sendMouse(x, y, 0);
+  rfb._sendMouse(x, y, buttonMask);
+  rfb._sendMouse(x, y, 0);
+}
+
+function sendScroll(x, y, deltaY) {
+  if (!rfb) return;
+  const steps = Math.min(6, Math.max(1, Math.round(Math.abs(deltaY) / 22)));
+  const mask = deltaY > 0 ? 16 : 8; // 16 = wheel down, 8 = wheel up
+  for (let i = 0; i < steps; i++) {
+    rfb._sendMouse(x, y, mask);
+    rfb._sendMouse(x, y, 0);
+  }
+}
+
+function sendCombo(modKeysym, modCode, keySym, keyCode) {
+  if (!rfb) return;
+  rfb.sendKey(modKeysym, modCode, true);
+  rfb.sendKey(keySym, keyCode, true);
+  rfb.sendKey(keySym, keyCode, false);
+  rfb.sendKey(modKeysym, modCode, false);
+}
+
+function typeAscii(text) {
+  if (!rfb) return;
+  for (const ch of text) {
+    const code = ch.charCodeAt(0);
+    if (ch === '\n') {
+      rfb.sendKey(0xff0d, 'Enter', true);
+      rfb.sendKey(0xff0d, 'Enter', false);
+    } else if (code >= 32 && code <= 126) {
+      rfb.sendKey(code, null, true);
+      rfb.sendKey(code, null, false);
+    }
+  }
+}
+
+// Custom mobile touch handler (replaces awkward default noVNC touch dragging)
+if (isTouch) {
+  let startX = 0, startY = 0, lastX = 0, lastY = 0;
+  let moved = false, longTimer = null, longFired = false;
+
+  wrapEl.addEventListener('touchstart', (e) => {
+    moreMenu.classList.remove('open');
+    if (e.touches.length === 2) {
+      clearTimeout(longTimer);
+      longFired = true;
+      if (touchMode === 'trackpad') sendTap(curX, curY, 4);
+      e.preventDefault();
+      return;
+    }
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    startX = lastX = t.clientX;
+    startY = lastY = t.clientY;
+    moved = false;
+    longFired = false;
+
+    if (touchMode === 'tap') {
+      const pt = clientToFb(t.clientX, t.clientY);
+      longTimer = setTimeout(() => {
+        longFired = true;
+        sendTap(pt.x, pt.y, 4); // right click
+        setStatus('Right click', true);
+      }, 450);
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  }, { passive: false, capture: true });
+
+  wrapEl.addEventListener('touchmove', (e) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - lastX;
+    const dy = t.clientY - lastY;
+    if (Math.hypot(t.clientX - startX, t.clientY - startY) > 8) {
+      moved = true;
+      clearTimeout(longTimer);
+    }
+    if (moved && rfb) {
+      if (touchMode === 'tap') {
+        const pt = clientToFb(t.clientX, t.clientY);
+        if (Math.abs(dy) > 4) sendScroll(pt.x, pt.y, -dy);
+      } else {
+        const c = getCanvas();
+        const maxW = c ? c.width : 1280;
+        const maxH = c ? c.height : 800;
+        curX = Math.max(0, Math.min(maxW - 1, Math.round(curX + dx * 1.6)));
+        curY = Math.max(0, Math.min(maxH - 1, Math.round(curY + dy * 1.6)));
+        rfb._sendMouse(curX, curY, 0);
+      }
+    }
+    lastX = t.clientX;
+    lastY = t.clientY;
+    e.preventDefault();
+    e.stopPropagation();
+  }, { passive: false, capture: true });
+
+  wrapEl.addEventListener('touchend', (e) => {
+    clearTimeout(longTimer);
+    if (!moved && !longFired && e.changedTouches.length === 1) {
+      if (touchMode === 'tap') {
+        const t = e.changedTouches[0];
+        const pt = clientToFb(t.clientX, t.clientY);
+        sendTap(pt.x, pt.y, 1);
+      } else {
+        sendTap(curX, curY, 1);
+      }
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  }, { passive: false, capture: true });
+}
+
+modeBtn.addEventListener('click', () => {
+  touchMode = touchMode === 'tap' ? 'trackpad' : 'tap';
+  modeBtn.textContent = touchMode === 'tap' ? 'Tap' : 'Trackpad';
+  setStatus(touchMode === 'tap' ? 'Tap mode: tap to click, swipe to scroll' : 'Trackpad mode: drag to move cursor, tap to click', true);
+});
+
+document.getElementById('kbBtn').addEventListener('click', () => {
+  kbInput.value = '';
+  kbInput.focus();
+});
+
+kbInput.addEventListener('input', () => {
+  const v = kbInput.value;
+  if (v) {
+    typeAscii(v);
+    kbInput.value = '';
+  }
+});
+
+kbInput.addEventListener('keydown', (e) => {
+  if (!rfb) return;
+  if (e.key === 'Backspace') {
+    rfb.sendKey(0xff08, 'Backspace', true);
+    rfb.sendKey(0xff08, 'Backspace', false);
+    e.preventDefault();
+  } else if (e.key === 'Enter') {
+    rfb.sendKey(0xff0d, 'Enter', true);
+    rfb.sendKey(0xff0d, 'Enter', false);
+    e.preventDefault();
+  }
+});
+
+document.getElementById('urlBtn').addEventListener('click', () => {
+  const target = prompt('Enter URL or search text:');
+  if (!target || !rfb) return;
+  sendCombo(0xffe3, 'ControlLeft', 0x006c, 'KeyL'); // Ctrl+L
+  setTimeout(() => {
+    typeAscii(target.trim());
+    setTimeout(() => {
+      rfb.sendKey(0xff0d, 'Enter', true);
+      rfb.sendKey(0xff0d, 'Enter', false);
+    }, 80);
+  }, 120);
+});
+
+document.getElementById('backBtn').addEventListener('click', () => sendCombo(0xffe9, 'AltLeft', 0xff51, 'ArrowLeft'));
+document.getElementById('reloadBtn').addEventListener('click', () => sendCombo(0xffe3, 'ControlLeft', 0x0072, 'KeyR'));
+document.getElementById('newTabBtn').addEventListener('click', () => sendCombo(0xffe3, 'ControlLeft', 0x0074, 'KeyT'));
+
+document.getElementById('moreBtn').addEventListener('click', () => moreMenu.classList.toggle('open'));
+document.getElementById('rclickBtn').addEventListener('click', () => { moreMenu.classList.remove('open'); sendTap(curX, curY, 4); });
+document.getElementById('enterBtn').addEventListener('click', () => {
+  moreMenu.classList.remove('open');
+  if (rfb) { rfb.sendKey(0xff0d, 'Enter', true); rfb.sendKey(0xff0d, 'Enter', false); }
+});
+document.getElementById('escBtn').addEventListener('click', () => {
+  moreMenu.classList.remove('open');
+  if (rfb) { rfb.sendKey(0xff1b, 'Escape', true); rfb.sendKey(0xff1b, 'Escape', false); }
+});
+document.getElementById('pasteBtn').addEventListener('click', () => {
+  moreMenu.classList.remove('open');
+  const txt = prompt('Text to type/paste into browser:');
+  if (txt) typeAscii(txt);
+});
+fitBtn.addEventListener('click', () => {
+  moreMenu.classList.remove('open');
+  desktopMode = !desktopMode;
+  fitBtn.textContent = desktopMode ? 'Fit Mobile Screen' : 'Desktop View (1280x800)';
+  if (rfb) {
+    rfb.resizeSession = !desktopMode;
+    if (desktopMode) {
+      rfb.scaleViewport = true;
+    }
+  }
+  setStatus(desktopMode ? 'Desktop scaled view' : 'Auto-fit mobile screen', true);
+});
+document.getElementById('classicBtn').addEventListener('click', () => {
+  location.href = '/r/vnc.html?autoconnect=true&resize=remote&path=r/websockify';
+});
+</script>
+</body>
+</html>
