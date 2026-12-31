@@ -40,6 +40,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     xfce4-whiskermenu-plugin \
     arc-theme \
     papirus-icon-theme \
+    firefox-esr \
   && rm -rf /var/lib/apt/lists/* \
   && mkdir -p /usr/share/backgrounds /etc/xdg/xfce4/xfconf/xfce-perchannel-xml /etc/xdg/xfce4/panel \
   && python3 -c "from PIL import Image, ImageDraw, ImageFilter; img=Image.new('RGB',(1920,1080),(11,22,48)); d=ImageDraw.Draw(img); d.ellipse((460,120,1460,960),fill=(28,88,196)); d.ellipse((620,240,1320,840),fill=(64,156,255)); d.ellipse((780,340,1180,720),fill=(120,205,255)); img=img.filter(ImageFilter.GaussianBlur(95)); img.save('/usr/share/backgrounds/windows-bloom.png')"

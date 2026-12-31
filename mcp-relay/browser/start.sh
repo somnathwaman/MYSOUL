@@ -56,6 +56,14 @@ Exec=chromium --no-sandbox --disable-dev-shm-usage --disable-gpu --touch-events=
 Icon=web-browser
 Terminal=false
 EOF
+cat > /home/chrome/Desktop/Firefox.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Firefox
+Exec=firefox-esr
+Icon=firefox-esr
+Terminal=false
+EOF
 chmod +x /home/chrome/Desktop/*.desktop
 chown -R alpha:alpha /home/chrome/Desktop
 
