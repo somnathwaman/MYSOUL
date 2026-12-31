@@ -43,13 +43,18 @@ services:
     container_name: mysoul-chromium
     restart: unless-stopped
     shm_size: "1gb"
+    env_file:
+      - .env
     environment:
       - DISPLAY=:99
       - SCREEN_RES=1366x868x24
+    ports:
+      - "3389:3389"
     volumes:
       - browser_data:/home/chrome/.config/chromium
     expose:
       - "6080"
+      - "6081"
 
 volumes:
   relay_data:

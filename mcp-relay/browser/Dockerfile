@@ -12,6 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     novnc \
     websockify \
     unclutter \
+    xrdp \
+    gosu \
     fonts-liberation \
     fonts-noto-color-emoji \
     ca-certificates \
@@ -25,6 +27,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && echo "deb [signed-by=/etc/apt/keyrings/antigravity-repo-key.gpg] https://us-central1-apt.pkg.dev/projects/antigravity-auto-updater-dev/ antigravity-app-debian main" \
      > /etc/apt/sources.list.d/antigravity-app.list \
   && apt-get update && apt-get install -y --no-install-recommends antigravity-app \
+  && adduser xrdp ssl-cert || true \
+  && printf '#!/bin/sh\nunset DBUS_SESSION_BUS_ADDRESS\nunset XDG_RUNTIME_DIR\nexec dbus-launch --exit-with-session startxfce4\n' > /etc/xrdp/startwm.sh \
+  && chmod +x /etc/xrdp/startwm.sh \
   && rm -rf /var/lib/apt/lists/*
 
 RUN useradd -m -s /bin/bash -u 1000 chrome \
@@ -36,11 +41,10 @@ COPY cdp-helper.mjs /usr/local/bin/cdp-helper.mjs
 COPY mobile.html /usr/share/novnc/mobile.html
 RUN chmod +x /usr/local/bin/start.sh && chmod 644 /usr/share/novnc/mobile.html /usr/local/bin/cdp-helper.mjs
 
-USER chrome
 WORKDIR /home/chrome
 ENV HOME=/home/chrome
 ENV DISPLAY=:99
 
-EXPOSE 6080 6081
+EXPOSE 3389 6080 6081
 
 CMD ["/usr/local/bin/start.sh"]

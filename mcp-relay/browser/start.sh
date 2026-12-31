@@ -2,12 +2,24 @@
 set -euo pipefail
 
 export DISPLAY="${DISPLAY:-:99}"
-SCREEN_RES="${SCREEN_RES:-1280x800}"
+SCREEN_RES="${SCREEN_RES:-1366x868}"
 START_URL="${START_URL:-https://www.google.com}"
 
+# Configure PAM password for RDP login (user: chrome) if RDP_PASS is provided
+if [ -n "${RDP_PASS:-}" ]; then
+  echo "chrome:${RDP_PASS}" | chpasswd
+fi
+
+# Start xrdp (port 3389) for Windows Remote Desktop clients
+rm -f /var/run/xrdp/xrdp-sesman.pid /var/run/xrdp/xrdp.pid || true
+mkdir -p /var/run/xrdp
+/usr/sbin/xrdp-sesman || true
+/usr/sbin/xrdp || true
+
+chown -R chrome:chrome /home/chrome
 rm -f /tmp/.X99-lock /tmp/.X11-unix/X99 || true
 
-Xtigervnc "$DISPLAY" \
+gosu chrome Xtigervnc "$DISPLAY" \
   -geometry "$SCREEN_RES" \
   -depth 24 \
   -rfbport 5900 \
@@ -42,11 +54,12 @@ Icon=web-browser
 Terminal=false
 EOF
 chmod +x /home/chrome/Desktop/*.desktop
+chown -R chrome:chrome /home/chrome/Desktop
 
-dbus-launch --exit-with-session startxfce4 &
-unclutter -idle 0 -root &
-websockify --web=/usr/share/novnc 6080 localhost:5900 &
-node /usr/local/bin/cdp-helper.mjs &
+gosu chrome dbus-launch --exit-with-session startxfce4 &
+gosu chrome unclutter -idle 0 -root &
+gosu chrome websockify --web=/usr/share/novnc 6080 localhost:5900 &
+gosu chrome node /usr/local/bin/cdp-helper.mjs &
 
 sleep 2
 
@@ -54,9 +67,9 @@ trap 'kill "$VNC_PID" 2>/dev/null || true' EXIT
 
 MOBILE_UA="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
-# Keep Chromium running; if closed, reopen cleanly
+# Keep Chromium running on :99 for /r; if closed, reopen cleanly
 while true; do
-  chromium \
+  gosu chrome chromium \
     --no-sandbox \
     --disable-dev-shm-usage \
     --disable-gpu \
