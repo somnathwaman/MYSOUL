@@ -1,6 +1,19 @@
 {$CADDY_DOMAINS} {
     encode gzip
-    reverse_proxy mcp-relay:8787 {
-        flush_interval -1
+
+    redir /r /r/vnc.html?autoconnect=true&resize=remote&path=r/websockify 302
+    redir /r/ /r/vnc.html?autoconnect=true&resize=remote&path=r/websockify 302
+
+    handle_path /r* {
+        basic_auth {
+            mysoul {$BROWSER_PASS_HASH}
+        }
+        reverse_proxy chromium-vnc:6080
+    }
+
+    handle {
+        reverse_proxy mcp-relay:8787 {
+            flush_interval -1
+        }
     }
 }
