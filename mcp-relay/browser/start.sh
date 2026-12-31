@@ -10,7 +10,7 @@ if [ -n "${RDP_PASS:-}" ]; then
   echo "alpha:${RDP_PASS}" | chpasswd
 fi
 
-# Make Xvnc the default xrdp session
+# Make Xvnc the default xrdp session and enforce single persistent session per user (Policy=U)
 python3 -c '
 import re
 from pathlib import Path
@@ -19,6 +19,11 @@ if p.exists():
     txt = p.read_text()
     txt = re.sub(r"\n\[(?:Xorg|vnc-any|neutrinordp-any)\][\s\S]*?(?=\n\[|\Z)", "", txt)
     p.write_text(txt)
+s = Path("/etc/xrdp/sesman.ini")
+if s.exists():
+    stxt = s.read_text()
+    stxt = re.sub(r"^Policy=.*$", "Policy=U", stxt, flags=re.M)
+    s.write_text(stxt)
 '
 
 # Start xrdp (port 3389) for Windows Remote Desktop clients
