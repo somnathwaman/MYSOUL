@@ -5,7 +5,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium \
     tigervnc-standalone-server \
-    fluxbox \
+    xfce4 \
+    xfce4-terminal \
+    tango-icon-theme \
+    mousepad \
     novnc \
     websockify \
     unclutter \
@@ -25,7 +28,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && rm -rf /var/lib/apt/lists/*
 
 RUN useradd -m -s /bin/bash -u 1000 chrome \
-  && mkdir -p /home/chrome/.config/chromium \
+  && mkdir -p /home/chrome/.config/chromium /home/chrome/Desktop \
   && chown -R chrome:chrome /home/chrome
 
 COPY start.sh /usr/local/bin/start.sh

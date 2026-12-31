@@ -24,10 +24,31 @@ for _ in $(seq 1 30); do
   sleep 0.2
 done
 
-fluxbox &
+mkdir -p /home/chrome/Desktop
+cat > /home/chrome/Desktop/Antigravity.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Antigravity
+Exec=antigravity-app --no-sandbox --disable-gpu
+Icon=utilities-terminal
+Terminal=false
+EOF
+cat > /home/chrome/Desktop/Chromium.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Chromium
+Exec=chromium --no-sandbox --disable-dev-shm-usage --disable-gpu --touch-events=enabled --enable-viewport --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 --user-data-dir=/home/chrome/.config/chromium/profile
+Icon=web-browser
+Terminal=false
+EOF
+chmod +x /home/chrome/Desktop/*.desktop
+
+dbus-launch --exit-with-session startxfce4 &
 unclutter -idle 0 -root &
 websockify --web=/usr/share/novnc 6080 localhost:5900 &
 node /usr/local/bin/cdp-helper.mjs &
+
+sleep 2
 
 trap 'kill "$VNC_PID" 2>/dev/null || true' EXIT
 
