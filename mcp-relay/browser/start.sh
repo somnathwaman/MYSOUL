@@ -47,7 +47,7 @@ while true; do
     --remote-debugging-address=127.0.0.1 \
     --remote-debugging-port=9222 \
     --user-agent="$MOBILE_UA" \
-    --user-data-dir=/home/chrome/.config/chromium \
+    --user-data-dir=/home/chrome/.config/chromium/profile \
     "$START_URL" || true
   sleep 1
 done
