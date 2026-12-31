@@ -65,14 +65,16 @@ Icon=utilities-terminal
 Terminal=false
 EOF
 rm -f /home/chrome/Desktop/Chromium.desktop
+mkdir -p /home/chrome/.local/share/applications
 cat > /home/chrome/Desktop/Chrome.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Google Chrome
-Exec=google-chrome --no-sandbox --disable-dev-shm-usage --disable-gpu --touch-events=enabled --enable-viewport --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 --user-data-dir=/home/chrome/.config/chromium/profile
+Exec=google-chrome --no-sandbox --disable-dev-shm-usage --disable-gpu --no-first-run --no-default-browser-check --user-data-dir=/home/chrome/.config/google-chrome-rdp
 Icon=google-chrome
 Terminal=false
 EOF
+cp -f /home/chrome/Desktop/Chrome.desktop /home/chrome/.local/share/applications/google-chrome.desktop
 cat > /home/chrome/Desktop/Firefox.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -82,7 +84,7 @@ Icon=firefox-esr
 Terminal=false
 EOF
 chmod +x /home/chrome/Desktop/*.desktop
-chown -R alpha:alpha /home/chrome/Desktop
+chown -R alpha:alpha /home/chrome/Desktop /home/chrome/.local
 
 gosu alpha dbus-launch --exit-with-session startxfce4 &
 gosu alpha unclutter -idle 0 -root &
@@ -94,6 +96,9 @@ sleep 2
 trap 'kill "$VNC_PID" 2>/dev/null || true' EXIT
 
 MOBILE_UA="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+# Clear any stale Singleton locks from previous container hostnames
+rm -f /home/chrome/.config/chromium/profile/Singleton* /home/chrome/.config/google-chrome-rdp/Singleton* || true
 
 # Keep Google Chrome running on :99 for /r; if closed, reopen cleanly
 while true; do
