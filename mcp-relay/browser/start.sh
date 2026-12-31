@@ -16,6 +16,9 @@ mkdir -p /var/run/xrdp
 /usr/sbin/xrdp-sesman || true
 /usr/sbin/xrdp || true
 
+mkdir -p /home/chrome/.config/xfce4/xfconf/xfce-perchannel-xml /home/chrome/.config/xfce4/panel
+cp -f /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/*.xml /home/chrome/.config/xfce4/xfconf/xfce-perchannel-xml/
+cp -f /etc/xdg/xfce4/panel/whiskermenu-1.rc /home/chrome/.config/xfce4/panel/whiskermenu-1.rc
 chown -R alpha:alpha /home/chrome
 rm -f /tmp/.X99-lock /tmp/.X11-unix/X99 || true
 

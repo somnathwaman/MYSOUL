@@ -1,0 +1,12 @@
+button-icon=distributor-logo
+button-title=Start
+show-button-title=true
+show-button-icon=true
+position-search-alternate=true
+position-commands-alternate=true
+position-categories-alternate=true
+menu-width=520
+menu-height=600
+launcher-icon-size=2
+category-icon-size=1
+menu-opacity=95
