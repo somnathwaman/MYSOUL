@@ -8,6 +8,8 @@
         basic_auth {
             mysoul {$BROWSER_PASS_HASH}
         }
+        @api path /api/*
+        reverse_proxy @api chromium-vnc:6081
         reverse_proxy chromium-vnc:6080
     }
 

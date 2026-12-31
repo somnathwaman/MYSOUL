@@ -25,9 +25,13 @@ for _ in $(seq 1 30); do
 done
 
 fluxbox &
+unclutter -idle 0 -root &
 websockify --web=/usr/share/novnc 6080 localhost:5900 &
+node /usr/local/bin/cdp-helper.mjs &
 
 trap 'kill "$VNC_PID" 2>/dev/null || true' EXIT
+
+MOBILE_UA="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
 # Keep Chromium running; if closed, reopen cleanly
 while true; do
@@ -38,6 +42,11 @@ while true; do
     --start-maximized \
     --no-first-run \
     --no-default-browser-check \
+    --touch-events=enabled \
+    --enable-viewport \
+    --remote-debugging-address=127.0.0.1 \
+    --remote-debugging-port=9222 \
+    --user-agent="$MOBILE_UA" \
     --user-data-dir=/home/chrome/.config/chromium \
     "$START_URL" || true
   sleep 1
